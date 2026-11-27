@@ -437,7 +437,8 @@
 //Gives pills to survivors who doesn't have pill
 //管理員指令 sm_geiyaoto 或 sm_giveto 給藥
 
-[98] all4dead
+[98] all4dead2
+//source: github.com/fbef0102/L4D1_2-Plugins/tree/master/all4dead2
 //This mod allows administrators to influence what the AI director does without sv_cheats 1.
 
 [99] l4d_multiwitch
@@ -1079,8 +1080,10 @@
 //source: github.com/Volence/riverside-l4d-plugins
 //Prevents duplicate human tank offers within a short window, avoiding repeated tank handoffs.
 //A tank stuck in a prop or wall (the engine's stuck state, 1 s without moving) goes back to its last clear spot instead of waiting 5 s for the stock warp onto a teammate, which could be thousands of units away; a passed tank that comes up inside a prop is covered too
+//Stops a passed tank being taken off its new owner by a duplicate lottery, and skips Valve's E/z_abort tank takeover
 //短時間內阻止重複的人類Tank交接，避免Tank反覆換人。
 //檢測卡在牆裡或是物件裡的Tank，並傳送回上一秒安全的地方 (包含換人當或是給AI tank時)
+//防止已經換給新主人的Tank被其他玩家因為遊戲原生漏洞而搶走，並跳過Valve的E/z_abort Tank接管
 
 [264] l4d_smg_common_bonus
 //source: github.com/Volence/riverside-l4d-plugins
@@ -1089,9 +1092,14 @@
 
 [265] l4d_last_life_fix
 //source: github.com/Volence/riverside-l4d-plugins
-//A revived survivor with incaps left goes down, not dies, when a hit takes exactly all his temp health
-//原版: 被拯救過一次的倖存者，在仍有剩餘生命值與倒地次數的條件下，受到的攻擊傷害如果剛好符合其臨時生命值的1 tick時，會直接死亡，而非倒地。
+//A survivor marked to die (revived, or on 1 health plus temp) with incaps left goes down, not dies, when a hit takes exactly all his temp health
+//原版: 當倖存者的 m_isGoingToDie 為真 (倒地過或是只剩於虛血沒有實血的時候)，受到的攻擊傷害如果剛好符合其臨時生命值的1 tick時，會直接死亡，而非倒地。
 //修正: 當受到的攻擊傷害剛好等於臨時生命值時，倖存者會倒地而非直接死亡。
+
+[266] spawn_infected_nolimit
+//source: github.com/fbef0102/L4D1_2-Plugins/tree/master/spawn_infected_nolimit
+//Provide natives, spawn special infected without the director limits!
+//無須繞彎，直接利用signature生成特感突破限制
 
 --------vpk支援--------
 [01] l4d1_mission_nav.vpk

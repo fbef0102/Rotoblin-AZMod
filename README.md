@@ -365,7 +365,7 @@ as they're designed around Roto-AZMod and are likely to be unstable in other con
 * When a player disconnects due to crash, automatically pause the game. When they rejoin, give them a correct spawn timer.
 * Stops the vphysics use-after-free that can crash the server at a level change. Credit: [Malevolence](https://github.com/Volence/riverside-l4d-plugins)
 * Model-less brush entities spawn non-solid, so a trace cannot crash CM_VCollideForModel. Credit: [Malevolence](https://github.com/Volence/riverside-l4d-plugins)
-* A revived survivor with incaps left goes down, not dies, when a hit takes exactly all his temp health. Credit: [Malevolence](https://github.com/Volence/riverside-l4d-plugins)
+* A survivor marked to die (revived, or on 1 health plus temp) with incaps left goes down, not dies, when a hit takes exactly all his temp health. Credit: [Malevolence](https://github.com/Volence/riverside-l4d-plugins)
 
 - - - -
 ### Gameplay / Balance Changes ###
@@ -463,7 +463,7 @@ as they're designed around Roto-AZMod and are likely to be unstable in other con
     * Refill Tank's frustration whenever a hittable hits a Survivor
     * Show how long is tank alive, and tank punch/rock/car statistics once tank dead
     * Tank will still lose rage while survivors are in saferoom
-    * Forces each player to play the tank at least once before Map change.
+    * Forces each player to play the tank at least once before Map change, picked and swapped during ready-up.
       * **Decide who will become the tank once round goes live**
       * **If each infected player has been tank at once, random choose!**
       * **Tank player has two control chances, it won't pass!!**
@@ -503,6 +503,7 @@ as they're designed around Roto-AZMod and are likely to be unstable in other con
     * A tank punch can no longer hit a survivor through a wall when an entity stands in front of the wall.
     * A tank stuck in a prop or wall (the engine's stuck state, 1 s without moving) goes back to its last clear spot instead of waiting 5 s for the stock warp onto a teammate, which could be thousands of units away
       * A passed tank that comes up inside a prop is covered too
+    * Stops a passed tank being taken off its new owner by a duplicate lottery, and skips Valve's E/z_abort tank takeover
 
   * **Witch:**
     * ~~Fixes the Witch not dying from a perfectly aligned shotgun blast due to the random nature of the pellet spread~~

@@ -68,6 +68,8 @@ public Action:CurrentCmd(client, args)
 	}
 
 	CPrintToChat(client, "{default}[{olive}TS{default}] %T","l4d_current_survivor_progress",client, g_iSurCurrent);
+
+	return Plugin_Handled;
 }
 
 public void OnRoundIsLive() 
