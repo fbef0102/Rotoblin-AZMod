@@ -198,8 +198,9 @@ public void OnPluginStart()
 	cvarRockTankLagComp = CreateConVar("sm_rock_lagcomp", "1", "Toggle for lag compensation", FCVAR_NONE, true, 0.0, true, 1.0);
 	// riverside4: counted from the RELEASE (the tank lets go), not from the rock's creation: he holds it 1.2 to 1.7 s
 	// depending on the throw animation, so 1.7 from creation left 0.5, 0.23 or 0 s. Stock is 0.5 s after release
-	// (CTankRock::ProximityThink: no damage and a bigger box for the first 0.5 s of flight). Owner's pick 2026-10-16:
-	// 0.2, about what players got on average before, now the same on every throw.
+	// one-handed overhand: 1.47s, two-handed overhand: 1.7s, underhand: 1.2s
+	// (CTankRock::ProximityThink: no damage and a bigger box for the first 0.5 s of flight). 
+	// (2026-10-16) riverside pick: 0.2, about what players got on average before, now the same on every throw.
 	cvarRockGodframes = CreateConVar("sm_rock_godframes", "0.2", "Godframe time for rock after the tank releases it (in seconds)", FCVAR_NONE, true, 0.0, true, 10.0);
 	cvarRockGodframesRender = CreateConVar("sm_rock_godframes_render", "1", "Toggle visual godframes feedback", FCVAR_NONE, true, 0.0, true, 1.0);
 	cvarRockHitboxRadius = CreateConVar("sm_rock_hitbox_radius", "30", "Rock hitbox radius", FCVAR_NONE, true, 0.0, true, 10000.0);

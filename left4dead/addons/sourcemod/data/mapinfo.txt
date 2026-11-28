@@ -164,7 +164,7 @@
 	"l4d_garage01_alleys"
 	{
 		//"VersusCompletionScore"	"600"
-		"VersusModifier"		"1.5"
+		"VersusModifier"		"1.3"
 		"pill_limit" "2"
 	}
 	"l4d_garage02_lots"
@@ -547,7 +547,7 @@
 	"c1m2_streets"
 	{
 		//"VersusCompletionScore"	"600"
-		"VersusModifier"		"1.4"
+		"VersusModifier"		"1.3"
 		"pill_limit" "2"
 		"Cola_map" "1"
 		"tank_ban_flow"
@@ -652,7 +652,7 @@
 	"c2m4_barns"
 	{
 		//"VersusCompletionScore"	"500"
-		"VersusModifier"		"1.4"
+		"VersusModifier"		"1.3"
 		"pill_limit" "2"
 		"tank_ban_flow"
 		{
@@ -681,7 +681,7 @@
 	"c3m1_plankcountry"
 	{
 		//"VersusCompletionScore"	"500"
-		"VersusModifier"		"1.0"
+		"VersusModifier"		"1.1"
 		"pill_limit" "1"
 		"WaterSlowDown_map" 	"1"
 		"WaterCrash_map"		"1"
@@ -808,7 +808,7 @@
 	"c4m4_milltown_b"
 	{
 		//"VersusCompletionScore"	"400"
-		"VersusModifier"		"1.2"
+		"VersusModifier"		"1.1"
 		"pill_limit" "2"
 		"WaterSlowDown_map" 	"1"
 		"WaterCrash_map"		"1"

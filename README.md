@@ -66,6 +66,9 @@ A Competitive L4D1 Versus Configuration. Based upon the L4D2 [Acemod V4 Release]
 * [EFFECT DETAIL anti-cheat](https://github.com/fbef0102/Game-Private_Plugin/tree/main/L4D_%E6%8F%92%E4%BB%B6/Player_%E7%8E%A9%E5%AE%B6/l4d_cpu_level): Spectate player if OPTIONS->Video->EFFECT DETAIL is low
   * Because some map objects, tank rocks, items.... can be invisible in player's monitor if EFFECT DETAIL is low
 * [smd_hackers_block](https://github.com/fbef0102/Sourcemod-Plugins/tree/main/smd_hackers_block): Block hackers using some exploit to crash server
+* [L4D1 force consistency](https://github.com/Volence/riverside-pugs/tree/main/consistency): Fix L4D1 Server-side enforcement of file consistency
+  * Forces all players to use the exact same core game models, textures, and scripts as the server
+  * Prevent cheating mods: no-trees addons, brightened SI skins, silenced weapons.
 > **Developer Comment:** I highly recommend to install all, you would be surprised that they are still many cheaters in l4d1 even after 15 years.
 
 - - - -

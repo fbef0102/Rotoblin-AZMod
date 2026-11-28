@@ -993,11 +993,19 @@
 	}
 	"l4d_tank_control5"
 	{
-		"chi"	"{green}[我是坦] {default}({olive}{1}{default}) {green}坦克怒气值数已充值:)"
+		"chi"	"{green}[我是坦] {olive}怒气值 {red}已重新填满. {default}下次耗尽时由AI接管Tank"
 	}
 	"l4d_tank_control6"
 	{
-		"chi"	"{green}[我是坦] {default}不会换人，剩下 {red}1{default} 次控制权!"
+		"chi"	"{green}[我是坦] {default}({green}{1}{default}'s) {olive}Tank怒气值 {red}已重新填满. {default}下次耗尽时由AI接管Tank"
+	}
+	"l4d_tank_control7"
+	{
+		"chi"	"{green}[我是坦] {default}你将在本图成为 {red}Tank{default}，因此换成 {green}Hunter{default}；你与 {green}{1}{default} 已交换了特感 ({red}{2}{default})"
+	}
+	"l4d_tank_control8"
+	{
+		"chi"	"{green}[我是坦] {green}{1}{default} 将在本图成为 {red}Tank{default} 并换成 {green}Hunter{default}；你与对方已交换了特感 (你现在是 {red}{2}{default})"
 	}
 	///////////////l4d_tank_count.smx///////////////
 	"First Tank"

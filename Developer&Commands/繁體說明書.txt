@@ -1107,21 +1107,36 @@
 //Missino file對抗模式最後一關重新寫上"VersusFinaleProgressScoreFactor"
 
 --------反作弊.反腳本.反破壞, 反屁孩--------
-[01] smac (主控制)
-[02] smac_aimbot (反自瞄)
-[03] smac_autotrigger (反BunnyHop,反自動開火)
-[04] smac_client (反重複連線, 反踢出連線逾時15秒, 反name change spam,name too short/long)
-[05] smac_spinhack (反准心與子彈不對)
-[06] smac_speedhack (反加速)
-[07] smac_commands (反客戶端指令spam)
-[08] smac_rcon. (反駭客遠端登入破壞伺服器並攥改密碼)
-[09] smac_cvars (偵測作弊指令)
+[smac] (主控制)
+[smac_aimbot] (反自瞄)
+[smac_autotrigger] (反BunnyHop,反自動開火)
+[smac_client] (反重複連線, 反踢出連線逾時15秒, 反name change spam,name too short/long)
+[smac_spinhack] (反准心與子彈不對)
+[smac_speedhack] (反加速)
+[smac_commands] (反客戶端指令spam)
+[smac_rcon] (反駭客遠端登入破壞伺服器並攥改密碼)
+[smac_cvars] (偵測作弊指令)
 //github.com/fbef0102/SMAC/releases
 //SMAC 0.8.7.3組成, 禁止任何玩家使用腳本或是作弊來破壞遊戲平衡
 
-[10] lilac
+[lilac]
 //github.com/fbef0102/Little-Anti-Cheat/releases
 //smac進階版
+
+[EFFECT DETAIL anti-cheat]
+//https://github.com/fbef0102/Game-Private_Plugin/tree/main/L4D_%E6%8F%92%E4%BB%B6/Player_%E7%8E%A9%E5%AE%B6/l4d_cpu_level
+//視訊->效果細節為低的玩家不能遊玩 (防止遊戲的合法透視)
+//視訊->效果細節為低的玩家可以透視看到遠方躲在牆後的特感或是Tank
+
+[smd_hackers_block]
+//https://github.com/fbef0102/Sourcemod-Plugins/tree/main/smd_hackers_block
+//阻止駭客利用某些漏洞導致伺服器崩潰
+
+[L4D1 force consistency]
+//https://github.com/Volence/riverside-pugs/tree/main/consistency
+//強制一代開啟檔案一致性檢查
+//一項伺服器安全機制。它的主要作用是防止玩家透過修改遊戲本地檔案（如模組、材質、模型或腳本）來達到作弊或獲得不公平優勢的目的。
+//踢出任何玩家使用模組: 去除樹葉、高亮的特感皮膚、武器消音、膽汁綠幕移除等等...
 
 --------分數計算--------
 對抗分數 = ( AD + HB + PILLS ) x Alive x Map  

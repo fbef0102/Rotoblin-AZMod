@@ -51,7 +51,7 @@ public Plugin myinfo =
 	name = "L4D Quad Caps Control",
 	author = "Harry Potter",
 	description = "As the name says, you dumb fuck",
-	version = "1.7-2026/11/20",
+	version = "1.7-2026/11/28",
 	url = "http://steamcommunity.com/profiles/76561198026784913"
 }
 
@@ -139,6 +139,7 @@ public void OnConfigsExecuted()
 {
 	CVAR_Z_VS_SMOKER_LIMIT_ORIGINAL = HCVAR_Z_VS_SMOKER_LIMIT.IntValue;
 	CVAR_Z_VS_BOOMER_LIMIT_ORIGINAL = HCVAR_Z_VS_BOOMER_LIMIT.IntValue;
+	CVAR_Z_VS_HUNTER_LIMIT_ORIGINAL = HCVAR_Z_VS_HUNTER_LIMIT.IntValue;
 	
 	if(CVAR_Z_VS_BOOMER_LIMIT_ORIGINAL == 0  && CVAR_Z_VS_SMOKER_LIMIT_ORIGINAL == 0) 
 	{
@@ -173,8 +174,8 @@ public void OnMapEnd()
 	g_bLimitsOverridden = false;
 	g_iDirtyUserid = 0;
 	g_bNoQuadPending = false;
-	ResetVariable();
 	PluginDisable = false;
+	ResetVariable();
 }
 
 // riverside6: the owed player left the infected team before his ghost, so let stock deal the boomer instead

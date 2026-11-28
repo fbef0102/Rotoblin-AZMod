@@ -9,7 +9,7 @@
 public Plugin:myinfo = {
 	name = "L4D Tank Control",
 	author = "Jahze, vintik, raziEiL [disawar1], Harry Potter",
-	version = "2.4-2026/11/25",
+	version = "2.4-2026/11/28",
 	description = "Forces each player to play the tank at least once before Map change, picked and swapped during ready-up."
 };
 
@@ -461,10 +461,15 @@ public Action L4D_OnTryOfferingTankBot(int tank_index, bool &enterStasis)
 				
 			static char tank_indexName[128];
 			GetClientName(tank_index,tank_indexName,128);
-			CPrintToChat(i, "%T","l4d_tank_control5",i, tank_indexName);
-			if (GetClientTeam(i) == 1) continue;
 
-			CPrintToChat(i, "%T","l4d_tank_control6",i);
+			if(tank_index == i)
+			{
+				CPrintToChat(i, "%T","l4d_tank_control5",i, tank_indexName);
+			}
+			else
+			{
+				CPrintToChat(i, "%T","l4d_tank_control6",i);
+			}
 		}
 		SetTankFrustration(tank_index, 100);
 		L4D2Direct_SetTankPassedCount(L4D2Direct_GetTankPassedCount() + 1);
@@ -841,8 +846,8 @@ void HunterFirst(int tank)
 		SetGhostClass(tank, tankClass, ZC_HUNTER);
 		SetGhostClass(partner, ZC_HUNTER, tankClass);
 		//LogMessage("[tank_control] hunter first: %L (was %s) <-> %L (was Hunter)", tank, oldClass, partner);
-		PrintToChat(tank, "[Tank] You will be the tank this map, so you start as Hunter; you swapped classes with %s (now %s).", partnerName, oldClass);
-		PrintToChat(partner, "[Tank] %s will be the tank this map and starts as Hunter; you swapped classes with them (you are now %s).", tankName, oldClass);
+		PrintToChat(tank, "%T", "l4d_tank_control7", tank, partnerName, oldClass);
+		PrintToChat(partner, "%T", "l4d_tank_control8", partner, tankName, oldClass);
 		return;
 	}
 

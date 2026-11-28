@@ -1332,13 +1332,25 @@
 	"l4d_tank_control5"
 	{
 		"#format"	"{1:s}"
-		"en"	"{green}[IamTank] {default}({olive}{1}{default}) {green}Tank rage meter refilled."
-		"zho"	"{green}[我是坦] {default}({olive}{1}{default}) {green}Tank怒氣值已填滿."
+		"en"	"{green}[IamTank] {olive}Rage Meter {red}Refilled. {default}The AI takes the tank next time it runs out"
+		"zho"	"{green}[我是坦] {olive}怒氣值 {red}已重新填滿. {default}下次耗盡時由AI接管Tank"
 	}
 	"l4d_tank_control6"
 	{
-		"en"	"{green}[Tank] {default}won't pass: only {red}1{default} control left!"
-		"zho"	"{green}[我是坦] {default}不會換人，剩下 {red}1{default} 次控制權!"
+		"en"	"{green}[IamTank] {default}({green}{1}{default}'s) {olive}Rage Meter {red}Refilled. {default}The AI takes the tank next time it runs out"
+		"zho"	"{green}[我是坦] {default}({green}{1}{default}'s) {olive}Tank怒氣值 {red}已重新填滿. {default}下次耗盡時由AI接管Tank"
+	}
+	"l4d_tank_control7"
+	{
+		"#format"	"{1:s},{2:s}"
+		"en"	"{green}[IamTank] {default}You will be {red}the tank{default} this map, so you start as {green}Hunter{default}; you swapped classes with {green}{1}{default} ({red}{2}{default})."
+		"zho"	"{green}[我是坦] {default}你將在本圖成為 {red}Tank{default}，因此換成 {green}Hunter{default}；你與 {green}{1}{default} 已交換了特感 ({red}{2}{default})"
+	}
+	"l4d_tank_control8"
+	{
+		"#format"	"{1:s},{2:s}"
+		"en"	"{green}[IamTank] {green}{1}{default} will be {red}the tank{default} this map and starts as Hunter; you swapped classes with them (you are now {red}{2}{default})."
+		"zho"	"{green}[我是坦] {green}{1}{default} 將在本圖成為 {red}Tank{default} 並換成 {green}Hunter{default}；你與對方已交換了特感 (你現在是 {red}{2}{default})"
 	}
 	///////////////l4d_tank_count.smx///////////////
 	"First Tank"
