@@ -369,6 +369,7 @@ as they're designed around Roto-AZMod and are likely to be unstable in other con
 * Stops the vphysics use-after-free that can crash the server at a level change. Credit: [Malevolence](https://github.com/Volence/riverside-l4d-plugins)
 * Model-less brush entities spawn non-solid, so a trace cannot crash CM_VCollideForModel. Credit: [Malevolence](https://github.com/Volence/riverside-l4d-plugins)
 * A survivor marked to die (revived, or on 1 health plus temp) with incaps left goes down, not dies, when a hit takes exactly all his temp health. Credit: [Malevolence](https://github.com/Volence/riverside-l4d-plugins)
+* Engine fix, keep entity baselines on a server-initiated full update (invisible special infected after a client stall). Credit: [Malevolence](https://github.com/Volence/riverside-l4d-plugins)
 
 - - - -
 ### Gameplay / Balance Changes ###
@@ -482,7 +483,7 @@ as they're designed around Roto-AZMod and are likely to be unstable in other con
     * Fixed an issue where tank rock is harder to land on survivors in saferoom area.
     * Disables the Car Alarm when a Tank hittable hits the alarmed car.
     * Make AI Tank be more stupid, think twice if you wanna pass tank to AI.
-    * Tank burn life time: 150s (vanilla: **75**)
+    * Tank burn life time: **150s** (vanilla: 75s)
     * Ghost Tank freezes and being immune to fire for a while.
     * Fix frozen tanks, force tank player suicide when playing death animation.
     * Fix punch get-up varying in length, along with flexible setting to it.
@@ -493,10 +494,10 @@ as they're designed around Roto-AZMod and are likely to be unstable in other con
     * For every 7% Survivors run back, the Tank will have their frustration frozen for 4 seconds.
     * Tank won't get stumbled by a door
     * Sends Survivors flying on the incapping punch
-    * Tank rock health: 100 (vanilla: 50)
+    * Tank rock health: **100** (vanilla: 50)
     * Stops distance points accumulating whilst the tank is alive,
       * Unfreezes distance if a Survivor makes it to the end saferoom and close door while the Tank is still up.
-      * Unfreeze distance if the Tank goes AI
+      * Unfreezes distance if the Tank goes AI
     * Prevents Tank spawns from being blocked when the Special Infected team is full (official cvar `z_max_player_zombies` +1 slots)
     * Gives a tank back to its player when they rejoin after a disconnect, with the same rage and pass count
     * Stops one tank rock hurting a survivor twice
@@ -507,6 +508,7 @@ as they're designed around Roto-AZMod and are likely to be unstable in other con
     * A tank stuck in a prop or wall (the engine's stuck state, 1 s without moving) goes back to its last clear spot instead of waiting 5 s for the stock warp onto a teammate, which could be thousands of units away
       * A passed tank that comes up inside a prop is covered too
     * Stops a passed tank being taken off its new owner by a duplicate lottery, and skips Valve's E/z_abort tank takeover
+    * Tank Rock god frame after release: **0.3s** (vanilla: 0.5s)
 
   * **Witch:**
     * ~~Fixes the Witch not dying from a perfectly aligned shotgun blast due to the random nature of the pellet spread~~

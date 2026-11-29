@@ -1331,12 +1331,12 @@
 	}
 	"l4d_tank_control5"
 	{
-		"#format"	"{1:s}"
 		"en"	"{green}[IamTank] {olive}Rage Meter {red}Refilled. {default}The AI takes the tank next time it runs out"
 		"zho"	"{green}[我是坦] {olive}怒氣值 {red}已重新填滿. {default}下次耗盡時由AI接管Tank"
 	}
 	"l4d_tank_control6"
 	{
+		"#format"	"{1:s}"
 		"en"	"{green}[IamTank] {default}({green}{1}{default}'s) {olive}Rage Meter {red}Refilled. {default}The AI takes the tank next time it runs out"
 		"zho"	"{green}[我是坦] {default}({green}{1}{default}'s) {olive}Tank怒氣值 {red}已重新填滿. {default}下次耗盡時由AI接管Tank"
 	}

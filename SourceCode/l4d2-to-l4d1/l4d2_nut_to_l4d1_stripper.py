@@ -295,6 +295,26 @@ def convert_statement_to_stripper(statement):
                 outputs.append(f'"OnMapSpawn" "{targetname},{action},,1,-1"')
             return "; make_navblock", block, outputs, []
 
+    # 3b. make_trigduck
+    m = re.match(r'make_trigduck\s*\((.*?)\)\s*;?', statement, re.DOTALL)
+    if m:
+        args = parse_vscript_args(m.group(1))
+        if len(args) >= 4:
+            targetname, mins, maxs, origin = args[:4]
+            targetname = f"anv_mapfixes{targetname}"
+            block = f"""{{
+    "targetname" "{targetname}"
+    "classname" "trigger_auto_crouch"
+    "spawnflags" "1"
+    "origin" "{origin}"
+}}"""
+            outputs = [
+                f'"OnMapSpawn" "{targetname},AddOutput,mins {mins},0,-1"',
+                f'"OnMapSpawn" "{targetname},AddOutput,maxs {maxs},0,-1"',
+                f'"OnMapSpawn" "{targetname},AddOutput,solid 2,0,-1"'
+            ]
+            return "; make_trigduck", block, outputs, []
+
     # 4. make_trigpush
     m = re.match(r'make_trigpush\s*\((.*?)\)\s*;?', statement, re.DOTALL)
     if m:

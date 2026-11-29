@@ -1101,6 +1101,12 @@
 //Provide natives, spawn special infected without the director limits!
 //無須繞彎，直接利用signature生成特感突破限制
 
+[267] l4d_baseline_keep
+//source: github.com/Volence/riverside-l4d-plugins
+//Engine fix, keep entity baselines on a server-initiated full update (invisible special infected after a client stall)
+//修正引擎在伺服器主動進行 full update 時，保持實體基線，避免客戶端卡頓後特感隱形
+
+
 --------vpk支援--------
 [01] l4d1_mission_nav.vpk
 //重製所有官方地圖的nav

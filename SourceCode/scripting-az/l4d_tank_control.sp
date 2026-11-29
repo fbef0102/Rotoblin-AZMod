@@ -464,11 +464,11 @@ public Action L4D_OnTryOfferingTankBot(int tank_index, bool &enterStasis)
 
 			if(tank_index == i)
 			{
-				CPrintToChat(i, "%T","l4d_tank_control5",i, tank_indexName);
+				CPrintToChat(i, "%T","l4d_tank_control5",i);
 			}
 			else
 			{
-				CPrintToChat(i, "%T","l4d_tank_control6",i);
+				CPrintToChat(i, "%T","l4d_tank_control6",i, tank_indexName);
 			}
 		}
 		SetTankFrustration(tank_index, 100);
@@ -846,8 +846,8 @@ void HunterFirst(int tank)
 		SetGhostClass(tank, tankClass, ZC_HUNTER);
 		SetGhostClass(partner, ZC_HUNTER, tankClass);
 		//LogMessage("[tank_control] hunter first: %L (was %s) <-> %L (was Hunter)", tank, oldClass, partner);
-		PrintToChat(tank, "%T", "l4d_tank_control7", tank, partnerName, oldClass);
-		PrintToChat(partner, "%T", "l4d_tank_control8", partner, tankName, oldClass);
+		CPrintToChat(tank, "%T", "l4d_tank_control7", tank, partnerName, oldClass);
+		CPrintToChat(partner, "%T", "l4d_tank_control8", partner, tankName, oldClass);
 		return;
 	}
 

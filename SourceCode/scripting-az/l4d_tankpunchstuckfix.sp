@@ -17,16 +17,18 @@ public Plugin myinfo =
     name =          "Tank Punch Ceiling Stuck Fix",
     author =        "Tabun, Visor, HarryPotter, Malevolence",
     description =   "Fixes the problem where tank-punches get a survivor stuck in the roof.",
-    version =       "2.0-2026/10/6-riverside6",
+    version =       "2.0-2026/11/29-riverside8",
     url =           "https://github.com/SirPlease/L4D2-Competitive-Rework"
 }
 
-#define TEAM_SURVIVOR           2
+#define DEBUG_MODE              0
 
+#define TEAM_SURVIVOR           2
 
 // riverside2: a punch that leaves its victim inside the world puts him back where he really was (match 505, 2026-10-05)
 #define WATCH_TIME              1.0     // keep checking a punched survivor this long after the hit
-ConVar  g_hCvarSolidFix, g_hCvarLog;
+ConVar  g_hCvarSolidFix, g_hCvarWarpMax, g_hCvarSmallProp, g_hCvarLog;
+#define SF_PHYSPROP_MOTIONDISABLED  8
 float   g_vPreSwing             [MAXPLAYERS + 1][3];                                       // real origin before the swing's lag compensation
 float   g_vLastClear            [MAXPLAYERS + 1][3];                                       // last origin his hull fit at, since the hit
 bool    g_bHitThisSwing         [MAXPLAYERS + 1];
@@ -48,15 +50,23 @@ ConVar sv_lagcompensationforcerestore;
 
 public OnPluginStart()
 {
-    LoadTranslations("Roto2-AZ_mod.phrases");
+	LoadTranslations("Roto2-AZ_mod.phrases");
 
-    sv_lagcompensationforcerestore = FindConVar("sv_lagcompensationforcerestore");
-    
-    g_hCvarSolidFix = CreateConVar("sm_punchstuckfix_solid", "1", "1: a survivor a tank punch leaves inside the world is moved back to his last clear position. 0: off.", FCVAR_NOTIFY, true, 0.0, true, 1.0);
+	sv_lagcompensationforcerestore = FindConVar("sv_lagcompensationforcerestore");
+
+	g_hCvarSolidFix = CreateConVar("sm_punchstuckfix_solid", "1", "1: a survivor a tank punch leaves inside the world is moved back to his last clear position. 0: off.", FCVAR_NOTIFY, true, 0.0, true, 1.0);
+	// riverside7 (match 1330): the fallback warp moved a survivor 192 units out of a tank fight
+	// riverside8: default off. Fleet logs had 5 legit 71-96 unit warps out of hittable cars, a forklift, a dumpster
+	// and pillar rubble; a cap would have left those survivors inside the prop. The small-prop rule fixes match 1330.
+	g_hCvarWarpMax = CreateConVar("sm_punchstuckfix_warp_max", "0", "A fallback warp that would move a punched survivor further than this is undone (he stays put). 0: no cap.", FCVAR_NOTIFY, true, 0.0);
+	// riverside7 (match 1330): a bedside lamp knocked into a corner counted as a wall 11 times in one match
+	g_hCvarSmallProp = CreateConVar("sm_punchstuckfix_small_prop", "48", "A movable physics prop no bigger than this on every axis does not count as stuck geometry (the player pushes it). 0: every prop counts.", FCVAR_NOTIFY, true, 0.0);
 	g_hCvarLog = CreateConVar("l4d_tankpunchstuckfix_log", "1", "Log tank punch stuck to logs/tank_fair_punch.log.", FCVAR_NONE, true, 0.0, true, 1.0);
-    BuildPath(Path_SM, g_sFixLog, sizeof(g_sFixLog), "logs/tank_punch_stuck.log");
-
-    HookEvent("round_start", RoundStart_Event, EventHookMode_PostNoCopy);
+	BuildPath(Path_SM, g_sFixLog, sizeof(g_sFixLog), "logs/tank_punch_stuck.log");
+	#if DEBUG_MODE
+		RegServerCmd("sm_psf_check", Cmd_Check, "test build only: sm_psf_check <userid> runs the stuck check as if a punch had just failed the FIX");
+	#endif
+	HookEvent("round_start", RoundStart_Event, EventHookMode_PostNoCopy);
 }
 
 public void OnClientDisconnect(int client)
@@ -180,10 +190,23 @@ void CheckPunchedSolid(int client, const char[] when)
 	{
 		g_bWarped[client] = true;
 		L4D_WarpToValidPositionIfStuck(client);
-		GetClientAbsOrigin(client, g_vLastClear[client]);
-		if(g_hCvarLog.BoolValue) LogToFileEx(g_sFixLog, "WARP map=%s survivor=\"%N\" when=%s stuck=%.1f %.1f %.1f warped_to=%.1f %.1f %.1f moved=%d hit=%s",
-			map, client, when, pos[0], pos[1], pos[2], g_vLastClear[client][0], g_vLastClear[client][1], g_vLastClear[client][2],
-			GetVectorDistance(pos, g_vLastClear[client]) > 0.1, what);
+		float to[3];
+		GetClientAbsOrigin(client, to);
+		float dist = GetVectorDistance(pos, to);
+		float cap = g_hCvarWarpMax.FloatValue;
+		if (cap > 0.0 && dist > cap)
+		{
+			// riverside7: a warp this long is a teleport in the middle of a fight (match 1330, 192 units);
+			// put him back, the game's own movement unstick handles a small overlap
+			TeleportEntity(client, pos, NULL_VECTOR, NULL_VECTOR);
+			g_vLastClear[client] = pos;
+			LogToFileEx(g_sFixLog, "WARPCAP map=%s survivor=\"%N\" when=%s stuck=%.1f %.1f %.1f refused=%.1f %.1f %.1f dist=%.1f cap=%.0f hit=%s",
+				map, client, when, pos[0], pos[1], pos[2], to[0], to[1], to[2], dist, cap, what);
+			return;
+		}
+		g_vLastClear[client] = to;
+		LogToFileEx(g_sFixLog, "WARP map=%s survivor=\"%N\" when=%s stuck=%.1f %.1f %.1f warped_to=%.1f %.1f %.1f moved=%d dist=%.1f hit=%s",
+			map, client, when, pos[0], pos[1], pos[2], to[0], to[1], to[2], dist > 0.1, dist, what);
 	}
 }
 
@@ -218,6 +241,9 @@ bool TraceFilter_PlayerBlockers(int entity, int contentsMask)
 	char cls[16];
 	GetEntityClassname(entity, cls, sizeof(cls));
 	if (StrEqual(cls, "infected") || StrEqual(cls, "witch")) return false;
+	// riverside7: a small physics prop that can move (lamp, potted plant) is shoved aside by the player,
+	// it never holds him; cars, hittables and frozen props still count
+	if (StrContains(cls, "prop_physics") == 0 && IsSmallMovableProp(entity)) return false;
 	if (!HasEntProp(entity, Prop_Send, "m_CollisionGroup")) return true;
 	switch (GetEntProp(entity, Prop_Send, "m_CollisionGroup"))
 	{
@@ -227,6 +253,43 @@ bool TraceFilter_PlayerBlockers(int entity, int contentsMask)
 	}
 	return true;
 }
+
+bool IsSmallMovableProp(int ent)
+{
+	float limit = g_hCvarSmallProp.FloatValue;
+	if (limit <= 0.0) return false;
+	if (GetEntProp(ent, Prop_Data, "m_spawnflags") & SF_PHYSPROP_MOTIONDISABLED) return false;
+	float mins[3], maxs[3];
+	GetEntPropVector(ent, Prop_Send, "m_vecMins", mins);
+	GetEntPropVector(ent, Prop_Send, "m_vecMaxs", maxs);
+	for (int k = 0; k < 3; k++)
+		if (maxs[k] - mins[k] > limit) return false;
+	return true;
+}
+
+#if DEBUG_MODE
+public Action Cmd_Check(int args)
+{
+	char arg[16];
+	GetCmdArg(1, arg, sizeof(arg));
+	int client = GetClientOfUserId(StringToInt(arg));
+	if (client <= 0 || !IsClientInGame(client)) { PrintToServer("psf: no such userid"); return Plugin_Handled; }
+	float pos[3];
+	GetClientAbsOrigin(client, pos);
+	int hit;
+	bool solid = HullInWorld(client, pos, hit);
+	char what[160];
+	if (solid) DescribeHit(hit, what, sizeof(what)); else strcopy(what, sizeof(what), "-");
+	PrintToServer("psf: %N at %.1f %.1f %.1f solid=%d hit=%s", client, pos[0], pos[1], pos[2], solid, what);
+	g_bFixed[client] = false;
+	g_bWarped[client] = false;
+	g_vLastClear[client] = pos;   // last clear is solid too, so a stuck survivor takes the WARP path
+	CheckPunchedSolid(client, "test");
+	GetClientAbsOrigin(client, pos);
+	PrintToServer("psf: now at %.1f %.1f %.1f", pos[0], pos[1], pos[2]);
+	return Plugin_Handled;
+}
+#endif
 
 void DescribeHit(int ent, char[] buf, int len)
 {
