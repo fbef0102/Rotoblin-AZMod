@@ -6,7 +6,7 @@
 #include <dhooks>
 #include <profiler>
 
-#define PLUGIN_VERSION "0.5.0"
+#define PLUGIN_VERSION "0.5.2"
 #define GAMEDATA "l4d_tank_fair_punch"
 
 #define TEAM_SURVIVOR	2
@@ -99,6 +99,30 @@
 // (half-size tank_fist_radius) swept from the seed to the hand against his rewound 32-wide box, with
 // the versus gate that the tank's eye sees the contact point. A kept or hugging standing pick is left
 // alone: its line is logged (PUNCH line=1) but never acted on.
+//
+// 0.5.1 (2026-12-02, logging only): two jumped punches (matches 1355 and 1347) had the stock first
+// sweep's line touching the survivor (line=1) and still no hit, and the log could not say why. PUNCH
+// lines gain, at the windup's end: dz (survivor feet minus tank feet, rewound), pitch (tank eye, positive
+// = down), aim (degrees from the tank's yaw to the survivor, positive = to its left), fz (fist height over
+// the tank's feet) with fzlo/fzhi over the hit window, seedz (the stock seed's height over the tank's
+// feet), ss (the stock seed cube starts inside: 0 nothing, 1 world, 2 another entity), p1 (what the stock
+// first sweep, seed -> hand, meets first: n nothing, w world, s this survivor, p another player, e another
+// entity), plos (the tank's eye sees that contact: 1, world in the way: 0, -1 no player met) and p2 (the
+// game's fallback sweep, body centre -> hand, same letters, x = starts inside something and is thrown
+// away). p1/p2 are traced at PRESENT positions (this detour runs before the game rewinds survivors), so a
+// fast survivor can read differently from what the game then tested.
+//
+// 0.5.2 (2026-12-02, logging only; owner: log ahead of need). PUNCH lines gain: tick (server tick at the
+// windup's end, to find the punch in a replay or demo), tpos/tyaw (tank feet and eye yaw), tspd (tank
+// ground speed), tyr (tank yaw rate, deg/s over the last 0.2 s of the windup), held (attack still down at
+// the windup's end), tping/sping (ms), sw (SweepFist calls this punch: one per tank usercmd in the hit
+// window), spos (survivor now) and rpos (survivor where the sweep tests him), gapnow (box gap at present
+// positions; gap is the rewound one), air (survivor off the ground), vz (his vertical speed), duck, dzmax
+// and dzend (his feet over the tank's windup-end feet: highest in the hit window and at its end, rewound),
+// wh/wv (the fist's closest pass in the hit window split into horizontal distance to his box and vertical
+// offset: negative = under his feet, positive = over his head, 0 = level with the box).
+// l4d_tank_fair_punch_log_max_mb: at map start a log over this size is moved to tank_fair_punch.log.old.
+#define FIST_MASK		0x0600400B	// SweepFist's trace mask: MASK_SOLID | CONTENTS_DEBRIS
 ConVar g_hCvarMode, g_hCvarVetoDist, g_hCvarVetoGap, g_hCvarAddTime, g_hCvarLog, g_hCvarLogAll, g_hCvarFistRadius, g_hCvarSwingDur;
 ConVar g_hCvarPickSeed, g_hCvarLineVeto, g_hCvarMaxUnlag;
 int g_iCmdTick[MAXPLAYERS + 1];		// tick_count of the usercmd being run
@@ -152,6 +176,32 @@ bool g_bNear[MAXPLAYERS + 1][MAXPLAYERS + 1];
 float g_fNearWind[MAXPLAYERS + 1][MAXPLAYERS + 1], g_fNearLate[MAXPLAYERS + 1][MAXPLAYERS + 1], g_fNearGap[MAXPLAYERS + 1][MAXPLAYERS + 1];
 bool g_bNearLine[MAXPLAYERS + 1][MAXPLAYERS + 1];	// the stock first sweep's line touches him
 float g_fHitT[MAXPLAYERS + 1][MAXPLAYERS + 1];
+// 0.5.1 log fields
+float g_fNearDz[MAXPLAYERS + 1][MAXPLAYERS + 1], g_fNearAim[MAXPLAYERS + 1][MAXPLAYERS + 1];
+float g_fLogTankZ[MAXPLAYERS + 1], g_fLogPitch[MAXPLAYERS + 1], g_fLogFistZ[MAXPLAYERS + 1], g_fLogSeedZ[MAXPLAYERS + 1];
+int g_iLogSeedSolid[MAXPLAYERS + 1], g_iLogP1[MAXPLAYERS + 1], g_iLogP1Los[MAXPLAYERS + 1], g_iLogP2[MAXPLAYERS + 1];
+int g_iTraceTank;
+// 0.5.2 log fields
+float g_fSYaw[MAXPLAYERS + 1][MAXSAMP];
+float g_fNearNow[MAXPLAYERS + 1][MAXPLAYERS + 1][3], g_fNearRw[MAXPLAYERS + 1][MAXPLAYERS + 1][3];
+float g_fNearGapNow[MAXPLAYERS + 1][MAXPLAYERS + 1], g_fNearVz[MAXPLAYERS + 1][MAXPLAYERS + 1];
+int g_iNearAir[MAXPLAYERS + 1][MAXPLAYERS + 1], g_iNearDuck[MAXPLAYERS + 1][MAXPLAYERS + 1], g_iNearPing[MAXPLAYERS + 1][MAXPLAYERS + 1];
+float g_fLogTPos[MAXPLAYERS + 1][3], g_fLogYaw[MAXPLAYERS + 1], g_fLogSpeed[MAXPLAYERS + 1], g_fLogYawRate[MAXPLAYERS + 1];
+int g_iLogTick[MAXPLAYERS + 1], g_iLogHeld[MAXPLAYERS + 1], g_iLogPing[MAXPLAYERS + 1], g_iSweeps[MAXPLAYERS + 1];
+ConVar g_hCvarLogMaxMb;
+
+int PingMs(int client)
+{
+	return IsFakeClient(client) ? 0 : RoundToNearest(GetClientLatency(client, NetFlow_Outgoing) * 1000.0);
+}
+
+float AngDiff(float a, float b)
+{
+	float d = a - b;
+	while( d > 180.0 ) d -= 360.0;
+	while( d < -180.0 ) d += 360.0;
+	return d;
+}
 
 // human tank punches this map, for the SUMMARY line at map end
 int g_iMapPunches, g_iMapPicks, g_iMapVetoes, g_iMapAdds, g_iMapHugs, g_iMapLines;
@@ -206,6 +256,7 @@ public void OnPluginStart()
 	g_hCvarLogAll = CreateConVar("l4d_tank_fair_punch_log_all", "1", "Also log a PUNCH line for every tank punch and each standing survivor within 250 units, acted on or not. 1 = human tanks, 2 = bot tanks too (test rigs).", FCVAR_NONE, true, 0.0, true, 2.0);
 	g_hCvarPickSeed = CreateConVar("l4d_tank_fair_punch_pick_seed", "1", "When the scan's pick is kept: 0 = stock seed (his present centre). 1 = stock, log the gap to his rewound centre (seed_gap). 2 = seed at his rewound centre, where the sweep tests him.", FCVAR_NOTIFY, true, 0.0, true, 2.0);
 	g_hCvarLineVeto = CreateConVar("l4d_tank_fair_punch_line_veto", "1", "When the scan found nobody or only an incapped survivor, the first sweep's line can hit a standing survivor the fist never came within veto_dist of. 0 = ignore. 1 = log what it would do. 2 = start that sweep at the fist (needs mode 2).", FCVAR_NOTIFY, true, 0.0, true, 2.0);
+	g_hCvarLogMaxMb = CreateConVar("l4d_tank_fair_punch_log_max_mb", "200", "At map start, a tank_fair_punch.log over this many MB is moved to tank_fair_punch.log.old (replacing the last one). 0 = never.", FCVAR_NONE, true, 0.0);
 	g_hCvarMaxUnlag = FindConVar("sv_maxunlag");
 	g_hCvarFistRadius = FindConVar("tank_fist_radius");
 	g_hCvarSwingDur = FindConVar("tank_swing_duration");
@@ -228,6 +279,14 @@ public void OnMapEnd()
 
 public void OnMapStart()
 {
+	int maxMb = g_hCvarLogMaxMb.IntValue;
+	if( maxMb > 0 && FileExists(g_sLogPath) && FileSize(g_sLogPath) > maxMb * 1048576 )
+	{
+		char old[PLATFORM_MAX_PATH];
+		FormatEx(old, sizeof(old), "%s.old", g_sLogPath);
+		DeleteFile(old);
+		RenameFile(old, g_sLogPath);
+	}
 	for( int i = 1; i <= MaxClients; i++ ) ResetClient(i);
 }
 
@@ -392,6 +451,9 @@ void Sample(int tank, float now)
 	if( !SDKCall(g_hGetAttachment, tank, hand, h, ang) ) return;
 	g_fST[tank][n] = now;
 	g_fSHand[tank][n] = h;
+	float ea[3];
+	GetClientEyeAngles(tank, ea);
+	g_fSYaw[tank][n] = ea[1];
 	g_iRecN[tank] = n + 1;
 }
 
@@ -487,10 +549,82 @@ bool CanSee(int tank, const float target[3])
 	return clear;
 }
 
+// SweepFist's own filter: everything but the tank and ghosts
+bool TraceFistFilter(int entity, int contentsMask)
+{
+	if( entity == g_iTraceTank ) return false;
+	if( entity >= 1 && entity <= MaxClients && IsClientInGame(entity) && GetEntProp(entity, Prop_Send, "m_isGhost") ) return false;
+	return true;
+}
+
+bool TraceNoPlayers(int entity, int contentsMask)
+{
+	return entity < 1 || entity > MaxClients;
+}
+
+// what a trace met: -1 nothing, 0 world (static props included), else the entity index
+int TraceMet(Handle tr)
+{
+	if( !TR_DidHit(tr) ) return -1;
+	int e = TR_GetEntityIndex(tr);
+	return e < 0 ? 0 : e;
+}
+
+// 0.5.1: what the stock first sweep (seed -> hand) and the game's fallback sweep would meet, for the log
+void ProbeStockSweep(int tank, const float from[3], const float to[3], const float tpos[3], const float tmins[3], const float tmaxs[3], float radius)
+{
+	float mins[3], maxs[3];
+	for( int k = 0; k < 3; k++ ) { mins[k] = -radius; maxs[k] = radius; }
+	g_iTraceTank = tank;
+
+	// does the seed cube start inside something that is not a player?
+	Handle tr = TR_TraceHullFilterEx(from, from, mins, maxs, FIST_MASK, TraceNoPlayers);
+	int met = TraceMet(tr);
+	g_iLogSeedSolid[tank] = met < 0 ? 0 : (met == 0 ? 1 : 2);
+	delete tr;
+
+	tr = TR_TraceHullFilterEx(from, to, mins, maxs, FIST_MASK, TraceFistFilter);
+	met = TraceMet(tr);
+	g_iLogP1[tank] = met;
+	g_iLogP1Los[tank] = -1;
+	if( met >= 1 && met <= MaxClients )
+	{
+		float end[3], eye[3];
+		TR_GetEndPosition(end, tr);
+		GetClientEyePosition(tank, eye);
+		Handle los = TR_TraceRayFilterEx(eye, end, FIST_MASK, RayType_EndPoint, TraceFistFilter);
+		g_iLogP1Los[tank] = TraceMet(los) == 0 ? 0 : 1;
+		delete los;
+	}
+	delete tr;
+
+	// the fallback: body centre -> hand, a cube of the hull's half width less one; thrown away when it starts inside something
+	float c[3], h = 15.0;
+	for( int k = 0; k < 3; k++ ) { c[k] = tpos[k] + (tmins[k] + tmaxs[k]) * 0.5; mins[k] = -h; maxs[k] = h; }
+	tr = TR_TraceHullFilterEx(c, to, mins, maxs, FIST_MASK, TraceFistFilter);
+	g_iLogP2[tank] = (TR_StartSolid(tr) || TR_AllSolid(tr)) ? -2 : TraceMet(tr);
+	delete tr;
+}
+
+void MetLetter(int met, int surv, char[] out, int len)
+{
+	if( met == -2 ) strcopy(out, len, "x");
+	else if( met < 0 ) strcopy(out, len, "n");
+	else if( met == 0 ) strcopy(out, len, "w");
+	else if( met == surv ) strcopy(out, len, "s");
+	else if( met <= MaxClients ) strcopy(out, len, "p");
+	else strcopy(out, len, "e");
+}
+
 MRESReturn Detour_SweepFist(int claw, DHookParam hParams)
 {
 	int tank = OwnerTank(claw);
-	if( tank == 0 || !g_bWantSeed[tank] ) return MRES_Ignored;
+	if( tank == 0 ) return MRES_Ignored;
+	if( !g_bWantSeed[tank] )
+	{
+		if( g_bTrack[tank] ) g_iSweeps[tank]++;
+		return MRES_Ignored;
+	}
 	g_bWantSeed[tank] = false;
 	int mode = g_hCvarMode.IntValue;
 	if( mode == 0 ) return MRES_Ignored;
@@ -537,6 +671,7 @@ MRESReturn Decide(int tank, int mode, DHookParam hParams)
 	// per standing survivor: closest the fist came over the whole windup, and in its last addTime
 	float eyeAng[3], fwd[3], tpos[3];
 	GetClientEyeAngles(tank, eyeAng);
+	float eyePitch = eyeAng[0], eyeYaw = eyeAng[1];
 	eyeAng[0] = 0.0;
 	GetAngleVectors(eyeAng, fwd, NULL_VECTOR, NULL_VECTOR);
 	GetClientAbsOrigin(tank, tpos);
@@ -583,6 +718,22 @@ MRESReturn Decide(int tank, int mode, DHookParam hParams)
 		g_fNearWind[tank][s] = all;
 		g_fNearLate[tank][s] = late;
 		g_fNearGap[tank][s] = gap;
+		g_fNearDz[tank][s] = o[2] - tpos[2];
+		float aim = RadToDeg(ArcTangent2(o[1] - tpos[1], o[0] - tpos[0])) - eyeYaw;
+		while( aim > 180.0 ) aim -= 360.0;
+		while( aim < -180.0 ) aim += 360.0;
+		g_fNearAim[tank][s] = aim;
+		g_fNearRw[tank][s] = o;
+		float nowPos[3], sv[3], smx[3];
+		GetClientAbsOrigin(s, nowPos);
+		GetClientMaxs(s, smx);
+		GetEntPropVector(s, Prop_Data, "m_vecVelocity", sv);
+		g_fNearNow[tank][s] = nowPos;
+		g_fNearGapNow[tank][s] = BoxGap(tpos, tmins, tmaxs, nowPos, smx[2]);
+		g_fNearVz[tank][s] = sv[2];
+		g_iNearAir[tank][s] = (GetEntityFlags(s) & FL_ONGROUND) ? 0 : 1;
+		g_iNearDuck[tank][s] = (GetEntityFlags(s) & FL_DUCKING) ? 1 : 0;
+		g_iNearPing[tank][s] = PingMs(s);
 		if( s == picked )
 		{
 			pickedMin = all;
@@ -668,8 +819,31 @@ MRESReturn Decide(int tank, int mode, DHookParam hParams)
 	g_fPostUntil[tank] = now + 0.25;
 
 	bool action = veto || add || hug || reseed || line;
+	g_fLogTankZ[tank] = tpos[2];
+	g_fLogPitch[tank] = eyePitch;
+	g_fLogFistZ[tank] = fist[2] - tpos[2];
+	g_fLogSeedZ[tank] = from[2] - tpos[2];
+	g_fLogTPos[tank] = tpos;
+	g_fLogYaw[tank] = eyeYaw;
+	g_iLogTick[tank] = GetGameTickCount();
+	g_iLogHeld[tank] = (GetClientButtons(tank) & IN_ATTACK) ? 1 : 0;
+	g_iLogPing[tank] = PingMs(tank);
+	float tv[3];
+	GetEntPropVector(tank, Prop_Data, "m_vecVelocity", tv);
+	g_fLogSpeed[tank] = SquareRoot(tv[0] * tv[0] + tv[1] * tv[1]);
+	// yaw rate over the last 0.2 s of the windup: against the newest sample at least that old
+	g_fLogYawRate[tank] = 0.0;
+	for( int i = n - 1; i >= 0; i-- )
+	{
+		float dt = now - g_fST[tank][i];
+		if( dt < 0.2 && i > 0 ) continue;
+		if( dt > 0.01 ) g_fLogYawRate[tank] = AngDiff(eyeYaw, g_fSYaw[tank][i]) / dt;
+		break;
+	}
+	g_iSweeps[tank] = 1;
 	bool punchLog = g_hCvarLog.BoolValue && (human ? g_hCvarLogAll.IntValue >= 1 : g_hCvarLogAll.IntValue >= 2);
 	if( !action && !punchLog ) return MRES_Ignored;
+	if( punchLog ) ProbeStockSweep(tank, from, to, tpos, tmins, tmaxs, radius);
 
 	if( veto ) g_iStatVeto++;
 	if( add ) g_iStatAdd++;
@@ -784,16 +958,42 @@ void LogPunch(int tank, const char[] map, const char[] tname)
 	else if( g_bActReseed[tank] ) strcopy(act, sizeof(act), "reseed");
 	else if( g_bActLineApplied[tank] ) strcopy(act, sizeof(act), "line");
 	else strcopy(act, sizeof(act), "none");
+	// 0.5.1: how high the fist ran over the tank's feet in the hit window
+	float fzlo = 99999.0, fzhi = -99999.0;
+	for( int i = (w > 0 ? w - 1 : 0); i < n; i++ )
+	{
+		if( g_fST[tank][i] > winEnd ) break;
+		float z = g_fSHand[tank][i][2] - g_fLogTankZ[tank];
+		if( z < fzlo ) fzlo = z;
+		if( z > fzhi ) fzhi = z;
+	}
+	if( fzlo > fzhi ) { fzlo = 0.0; fzhi = 0.0; }
 	for( int s = 1; s <= MaxClients; s++ )
 	{
 		if( !g_bNear[tank][s] || !IsClientInGame(s) ) continue;
 		float o[3], top;
 		float window = -1.0, post = -1.0, hitD = -1.0, hitGap = 99999.0;
 		float hitT = g_fHitT[tank][s];
+		float dzmax = -99999.0, dzend = 0.0, wh = -1.0, wv = 0.0;
 		for( int i = (w > 0 ? w - 1 : 0); i < n; i++ )
 		{
 			if( !SurvivorAt(s, g_fST[tank][i] - tdelay, o, top) ) continue;
 			float d = PointBoxDist(g_fSHand[tank][i], o, top);
+			if( g_fST[tank][i] <= winEnd )
+			{
+				dzend = o[2] - g_fLogTankZ[tank];
+				if( dzend > dzmax ) dzmax = dzend;
+				if( window < 0.0 || d < window )
+				{
+					// the closest pass, split: horizontal distance to his 32 x 32 box, and how far under or over it
+					float hx = FloatAbs(g_fSHand[tank][i][0] - o[0]) - 16.0, hy = FloatAbs(g_fSHand[tank][i][1] - o[1]) - 16.0;
+					if( hx < 0.0 ) hx = 0.0;
+					if( hy < 0.0 ) hy = 0.0;
+					wh = SquareRoot(hx * hx + hy * hy);
+					float fzr = g_fSHand[tank][i][2] - o[2];
+					wv = fzr < 0.0 ? fzr : (fzr > top ? fzr - top : 0.0);
+				}
+			}
 			if( g_fST[tank][i] <= winEnd ) { if( window < 0.0 || d < window ) window = d; }
 			else if( post < 0.0 || d < post ) post = d;
 			if( hitT >= 0.0 && FloatAbs(g_fST[tank][i] - hitT) < hitGap )
@@ -807,10 +1007,20 @@ void LogPunch(int tank, const char[] map, const char[] tname)
 		bool hit = g_bHitBy[tank][s];
 		// line: 1 = the stock first sweep's line touches him, 2 = and he is the line veto's survivor
 		int lineFlag = g_iActLineV[tank] == s ? 2 : view_as<int>(g_bNearLine[tank][s]);
-		LogToFileEx(g_sLogPath, "PUNCH id=%d map=%s tank=\"%s\" seq=%d tdelay=%.3f surv=\"%s\" picked=%d pick=\"%s\" act=%s wind=%.1f late=%.1f window=%.1f post=%.1f gap=%.1f hit=%d hit_dt=%.3f hit_d=%.1f seed_gap=%.1f line=%d",
+		char p1[4], p2[4];
+		MetLetter(g_iLogP1[tank], s, p1, sizeof(p1));
+		MetLetter(g_iLogP2[tank], s, p2, sizeof(p2));
+		LogToFileEx(g_sLogPath, "PUNCH id=%d map=%s tank=\"%s\" seq=%d tdelay=%.3f surv=\"%s\" picked=%d pick=\"%s\" act=%s wind=%.1f late=%.1f window=%.1f post=%.1f gap=%.1f hit=%d hit_dt=%.3f hit_d=%.1f seed_gap=%.1f line=%d dz=%.1f pitch=%.1f aim=%.1f fz=%.1f fzlo=%.1f fzhi=%.1f seedz=%.1f ss=%d p1=%s plos=%d p2=%s tick=%d tpos=%.0f,%.0f,%.0f tyaw=%.1f tspd=%.0f tyr=%.0f held=%d tping=%d sw=%d spos=%.0f,%.0f,%.0f rpos=%.0f,%.0f,%.0f gapnow=%.1f air=%d vz=%.0f duck=%d sping=%d dzmax=%.1f dzend=%.1f wh=%.1f wv=%.1f",
 			g_iPunchNo[tank], map, tname, g_iActSeq[tank], tdelay, sname, s == pick, pname, act,
 			g_fNearWind[tank][s], g_fNearLate[tank][s] > 9999.0 ? -1.0 : g_fNearLate[tank][s], window, post, g_fNearGap[tank][s],
-			hit, hit ? hitT - g_fWindEnd[tank] : -1.0, hitD, s == pick ? g_fActSeedGap[tank] : -1.0, lineFlag);
+			hit, hit ? hitT - g_fWindEnd[tank] : -1.0, hitD, s == pick ? g_fActSeedGap[tank] : -1.0, lineFlag,
+			g_fNearDz[tank][s], g_fLogPitch[tank], g_fNearAim[tank][s], g_fLogFistZ[tank], fzlo, fzhi, g_fLogSeedZ[tank],
+			g_iLogSeedSolid[tank], p1, g_iLogP1Los[tank], p2,
+			g_iLogTick[tank], g_fLogTPos[tank][0], g_fLogTPos[tank][1], g_fLogTPos[tank][2], g_fLogYaw[tank], g_fLogSpeed[tank], g_fLogYawRate[tank],
+			g_iLogHeld[tank], g_iLogPing[tank], g_iSweeps[tank],
+			g_fNearNow[tank][s][0], g_fNearNow[tank][s][1], g_fNearNow[tank][s][2], g_fNearRw[tank][s][0], g_fNearRw[tank][s][1], g_fNearRw[tank][s][2],
+			g_fNearGapNow[tank][s], g_iNearAir[tank][s], g_fNearVz[tank][s], g_iNearDuck[tank][s], g_iNearPing[tank][s],
+			dzmax < -9999.0 ? 0.0 : dzmax, dzend, wh, wv);
 	}
 }
 

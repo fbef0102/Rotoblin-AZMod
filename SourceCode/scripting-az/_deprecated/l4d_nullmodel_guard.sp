@@ -1,3 +1,5 @@
+// deprecated, func_button 時常會失效
+
 /*
  * l4d_nullmodel_guard: a brush entity with no model is made non-solid as it spawns.
  *
@@ -35,8 +37,10 @@ public Plugin myinfo =
 	url = ""
 };
 
+char g_sLog[PLATFORM_MAX_PATH];
 public void OnPluginStart()
 {
+	BuildPath(Path_SM, g_sLog, sizeof(g_sLog), "logs/l4d_nullmodel_guard.log");
 	CreateConVar("l4d_nullmodel_guard_version", PLUGIN_VERSION, "l4d_nullmodel_guard version", FCVAR_NOTIFY | FCVAR_DONTRECORD);
 	// Late load: whatever already spawned on this map.
 	int maxEnts = GetMaxEntities();
@@ -73,6 +77,6 @@ void Guard(int entity)
 	GetEntityClassname(entity, cls, sizeof(cls));
 	GetEntPropString(entity, Prop_Data, "m_iName", name, sizeof(name));
 	GetEntPropVector(entity, Prop_Send, "m_vecOrigin", origin);
-	LogToGame("NULLMODEL map=%s class=%s name=\"%s\" origin=%.0f %.0f %.0f solid=%d now=%d", map, cls, name,
+	LogToFileEx(g_sLog, "NULLMODEL map=%s class=%s name=\"%s\" origin=%.0f %.0f %.0f solid=%d now=%d", map, cls, name,
 		origin[0], origin[1], origin[2], solid, GetEntProp(entity, Prop_Send, "m_nSolidType"));
 }

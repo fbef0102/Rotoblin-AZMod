@@ -1,0 +1,36 @@
+// l4d_witch_straight_start offsets, from the l4d-source layout (gen/*_fields.inc):
+// witch m_NextBot 0x8b0; INextBot m_immobileCheckTimer duration 0x2c, timestamp 0x30; vtable slots 40 GetEntity, 58 ClearImmobileStatus
+"Games"
+{
+	"left4dead"
+	{
+		"Offsets"
+		{
+			"NextBotCombatCharacter::m_NextBot"
+			{
+				"linux"		"2224"
+				"windows"	"2204"
+			}
+			"INextBot::m_immobileCheckTimer.m_duration"
+			{
+				"linux"		"44"
+				"windows"	"43"
+			}
+			"INextBot::m_immobileCheckTimer.m_timestamp"
+			{
+				"linux"		"48"
+				"windows"	"47"
+			}
+			"INextBot::GetEntity"
+			{
+				"linux"		"40"
+				"windows"	"39"
+			}
+			"INextBot::ClearImmobileStatus"
+			{
+				"linux"		"58"
+				"windows"	"57"
+			}
+		}
+	}
+}

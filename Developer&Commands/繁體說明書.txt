@@ -1064,17 +1064,19 @@
 //傳遞藥丸時如果對方正處於危險當中，會導致藥丸被丟掉或是無法傳送到隊友身上
 //此插件就是修復這個問題，讓藥丸可以正確傳送到隊友身上
 
-[261] l4d_nullmodel_guard
+[xx] l4d_nullmodel_guard
 //source: github.com/Volence/riverside-l4d-plugins
 //Model-less brush entities spawn non-solid, so a trace cannot crash CM_VCollideForModel
 //因 L4D1 Engine 內 CM_VCollideForModel 未做 NULL 判斷，無 model 鍵值的 func_* 實體（SOLID_VPHYSICS / SOLID_BSP）在被任何 Trace 射線擊中時會引發 segfault 崩潰
 //L4D2 無此問題，故移植二代地圖常包含此漏洞
 //插件於 SpawnPost 攔截 model index 為 0 的 BSP/VPHYSICS 實體，強制寫入 KeyValue "solid" "0" 呼叫 SetSolid(SOLID_NONE) 將其剔除出碰撞分區
+//已棄用, 強制寫入 KeyValue "solid" "0" 導致一些物件出現互動問題
 
 [262] l4d_boomer_horde_fix
 //source: github.com/Volence/riverside-l4d-plugins
 //Boomer hordes replace far or stuck commons with fresh ones so the full horde arrives
-//Boomer噴到時，事先檢查並移除地圖上太遠的小殭屍，確保完整的屍潮到達
+//Boomer噴到時，事先檢查並傳送地圖上太遠的小殭屍，確保完整的屍潮到達
+//任何已經在倖存者視野內的一般感染者絕不會被移動
 
 [263] l4d_tank_pass_fix
 //source: github.com/Volence/riverside-l4d-plugins
@@ -1106,6 +1108,24 @@
 //Engine fix, keep entity baselines on a server-initiated full update (invisible special infected after a client stall)
 //修正引擎在伺服器主動進行 full update 時，保持實體基線，避免客戶端卡頓後特感隱形
 
+[268] l4d_survivor_common_unstuck
+//source: github.com/Volence/riverside-l4d-plugins
+//Kills the common infected a stuck survivor is inside, before the engine warps him onto a teammate
+//A survivor stuck inside common infected (usually where a smoker drag ended) no longer waits 5 s and gets warped onto a teammate: after 0.6 s in the engine's stuck state, the live commons inside his hull are killed. Never teleports
+//原版:倖存者卡在普通感染者堆中時 (通常是smoker拉人結束的位置)，會等待5秒後被傳送到隊友身邊
+//修正:在引擎的卡住狀態持續0.6秒後，會殺死卡在倖存者碰撞範圍內的存活普通感染者。此插件絕不會傳送倖存者
+
+[269] l4d_witch_straight_start
+//source: github.com/Volence/riverside-l4d-plugins
+//Witch attacks run straight at the victim from the start (clears the stock immobile latch)
+//原版:每次 Witch 發動攻擊時，前 0.35 至 1.4 秒都會先沿著她的導航網格路徑（nav path）跑，出現先轉彎繞道（swerve）再鎖定目標直線追擊的現象
+//修正:女巫從開始攻擊的第一刻起就會朝受害者直線衝刺
+
+[270] l4d_killzone_nomobs
+//source: github.com/Volence/riverside-l4d-plugins
+//Stops hordes spawning in nav areas inside a lethal trigger_hurt
+//原版:屍潮可能會在致命的 trigger_hurt 內的導航區域生成
+//修正:阻止屍潮在致命的 trigger_hurt 內的導航區域生成
 
 --------vpk支援--------
 [01] l4d1_mission_nav.vpk

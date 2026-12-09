@@ -44,6 +44,19 @@
  * it took. The fix only steps in when the game's speed is more than the margin above
  * that too, which keeps the phantom short falls (20 units at 600+ u/s) and the farm03
  * bridge clips and leaves every real fall alone.
+ *
+ * 1.4 (2026-12-04, match 1371 NM4): no tank involved. A survivor perched on the
+ * generator trailer's edge by the elevator exit was held up with no ground entity
+ * for about 1.4 s while the game kept adding gravity to his velocity, so he
+ * stepped off a 59-unit drop already doing 700+ u/s and died at 85 hp. The
+ * tick tracker accepted that speed because it grew by exactly one tick of
+ * gravity per tick, and 1.3 used the tracker as a floor, so it never stepped in.
+ * Reproduced on a local rig (hold a survivor in place 1.4 s, release over 59
+ * units: 1.3 silent, dead). The judge is now only what the height allows: the
+ * landing speed may not beat sqrt(vz0^2 + 2 g (z0 - z)) from where the stretch
+ * began, or sqrt(2 g (top - z)) from its highest point, by more than the margin.
+ * Gravity alone cannot give more than that, however the speed was reached. The
+ * tracker stays for the log only.
  */
 #pragma semicolon 1
 #pragma newdecls required
@@ -52,7 +65,7 @@
 #include <sdktools>
 #include <sdkhooks>
 
-#define PLUGIN_VERSION	"1.3"
+#define PLUGIN_VERSION	"1.4"
 #define TEAM_SURVIVOR	2
 
 ConVar g_cvMode, g_cvLog, g_cvMargin, g_cvSafe, g_cvFatal, g_cvGravity;
@@ -166,18 +179,20 @@ public Action OnTakeDamage(int victim, int &attacker, int &inflictor, float &dam
 	if (attacker != 0 || inflictor != 0)
 		return Plugin_Continue;
 
-	// The landing happens inside this tick's movement, before PostThink, so the
-	// tracked speed is last tick's: add the one tick of gravity it is missing.
 	float safe = g_cvSafe.FloatValue, fatal = g_cvFatal.FloatValue;
 	float gameSpeed = safe + (fatal - safe) * SquareRoot(damage / 100.0);
-	float gravitySpeed = -(g_fVz[victim] - Gravity(victim) * GetTickInterval());
-	// like the game, judge the fall by its peak, not the landing speed
-	if (g_fPeak[victim] > gravitySpeed) gravitySpeed = g_fPeak[victim];
-	// and never below what gravity alone gives from where the stretch began (1.3)
+	// log only since 1.4: the tick tracker (last tick's value plus the tick of gravity it is missing)
+	float trackerSpeed = -(g_fVz[victim] - Gravity(victim) * GetTickInterval());
+	if (g_fPeak[victim] > trackerSpeed) trackerSpeed = g_fPeak[victim];
+
+	// The most speed gravity can give on the way down to here, from the stretch's start
+	// (with the speed it began with) or from its highest point (vertical speed 0 there).
 	float pos[3];
 	GetClientAbsOrigin(victim, pos);
-	float energy = g_fStartVz[victim] * g_fStartVz[victim] + 2.0 * Gravity(victim) * (g_fStartZ[victim] - pos[2]);
-	if (energy > 0.0 && SquareRoot(energy) > gravitySpeed) gravitySpeed = SquareRoot(energy);
+	float g2 = 2.0 * Gravity(victim);
+	float fromStart = g_fStartVz[victim] * g_fStartVz[victim] + g2 * (g_fStartZ[victim] - pos[2]);
+	float fromTop = g2 * (g_fTop[victim] - pos[2]);
+	float gravitySpeed = SquareRoot(fromStart > fromTop ? (fromStart > 0.0 ? fromStart : 0.0) : (fromTop > 0.0 ? fromTop : 0.0));
 	if (gameSpeed <= gravitySpeed + g_cvMargin.FloatValue)
 		return Plugin_Continue;
 
@@ -186,9 +201,9 @@ public Action OnTakeDamage(int victim, int &attacker, int &inflictor, float &dam
 	{
 		char map[64];
 		GetCurrentMap(map, sizeof(map));
-		LogToFileEx(g_sLogPath, "%s %N hp %d+%.0f fell %.0f: game %.0f u/s = %.1f dmg, gravity %.0f u/s = %.1f dmg%s at %.0f %.0f %.0f",
+		LogToFileEx(g_sLogPath, "%s %N hp %d+%.0f fell %.0f: game %.0f u/s = %.1f dmg, gravity %.0f u/s = %.1f dmg (tracker %.0f)%s at %.0f %.0f %.0f",
 			map, victim, GetClientHealth(victim), GetEntPropFloat(victim, Prop_Send, "m_healthBuffer"),
-			g_fTop[victim] - pos[2], gameSpeed, damage, gravitySpeed, fixed,
+			g_fTop[victim] - pos[2], gameSpeed, damage, gravitySpeed, fixed, trackerSpeed,
 			mode == 2 ? " (log only)" : "", pos[0], pos[1], pos[2]);
 	}
 	if (mode == 2)

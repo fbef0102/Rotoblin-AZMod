@@ -367,7 +367,6 @@ as they're designed around Roto-AZMod and are likely to be unstable in other con
 * Lets incapacitated survivors fire their weapon normally (with sound) while holding shove
 * When a player disconnects due to crash, automatically pause the game. When they rejoin, give them a correct spawn timer.
 * Stops the vphysics use-after-free that can crash the server at a level change. Credit: [Malevolence](https://github.com/Volence/riverside-l4d-plugins)
-* Model-less brush entities spawn non-solid, so a trace cannot crash CM_VCollideForModel. Credit: [Malevolence](https://github.com/Volence/riverside-l4d-plugins)
 * A survivor marked to die (revived, or on 1 health plus temp) with incaps left goes down, not dies, when a hit takes exactly all his temp health. Credit: [Malevolence](https://github.com/Volence/riverside-l4d-plugins)
 * Engine fix, keep entity baselines on a server-initiated full update (invisible special infected after a client stall). Credit: [Malevolence](https://github.com/Volence/riverside-l4d-plugins)
 
@@ -384,6 +383,9 @@ as they're designed around Roto-AZMod and are likely to be unstable in other con
   * Fix commons being immune to shoves when crouching, falling and landing. Credit: [jensewe](https://github.com/Target5150/MoYu_Server_Stupid_Plugins/tree/master/The%20Last%20Stand/l4d_fix_common_shove)
   * Remove BattleField Navigation limit when panic horde stage, which means common infected no longer spawns behind when survivor rush forward.
   * Resolves single-directional stumbling for commons
+  * A survivor stuck inside common infected (usually where a smoker drag ended) no longer waits 5 s and gets warped onto a teammate
+    * After 0.6 s in the engine's stuck state, the live commons inside his hull are killed. Never teleports the survivor.
+  * Stops hordes spawning in nav areas inside a lethal trigger_hurt
 
 * Special Infected:
   * **General:**
@@ -540,6 +542,7 @@ as they're designed around Roto-AZMod and are likely to be unstable in other con
       * Bug 2: When a Witch landing and try to play pre-kill animation on an incapacitated survivor, she gets stuck/frozen in runing animation loop.
       * Bug 3: When a Witch landing after staggered off-edge., she gets stuck sliding for about 5 to 6 seconds.
     * Fixed the bug that witch cancels retreat and comes back to chase survivor again if game starts panic event
+    * A witch that starts her attack runs straight at her victim from the first moment
 	
   * **Smoker:**
     * Tongue will not be released after survivor hanging from a ledge. (one of l4d1 original feature)
@@ -705,7 +708,7 @@ as they're designed around Roto-AZMod and are likely to be unstable in other con
   * Stopping pick-up progress on incapped survivors right after getting tank punch or tank Rock
   * Enable skill report to chat
   * Blocks ledge hangs over drops that would not hurt
-  * Stops survivors dying to "fell too far" from short drops after a tank punch, fall damage is taken from the speed gravity could give.
+  * Stops survivors dying to "fell too far" from short drops (after a tank punch, or after being held up on a physics prop): fall damage is capped by the height actually dropped.
   * Fixed an issue where Survivors get launched into the sky when pulled while stumbled.
   * Type `!noviewmodel` to hide your own first-person gun and arms while the HUD (ammo, items) stays.
     * `!noviewmodel 0` shows them again.

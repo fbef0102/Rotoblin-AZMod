@@ -3,9 +3,11 @@
 
 #include <sourcemod>
 #include <sdktools>
+#include <sdkhooks>
 #include <left4dhooks>
+#include <profiler>
 
-#define PLUGIN_VERSION "0.3-riverside1"
+#define PLUGIN_VERSION "0.4.6-riverside1"
 
 /**
  * l4d_boomer_horde_fix - every boom brings a full horde that actually arrives.
@@ -89,6 +91,23 @@
  * them, as a real clear would. Normal spawning, other hordes and wanderers are
  * untouched (wanderers need a culled count that clearing already zeroed).
  * Each fallback logs a "(BOOMHORDE)" line.
+ *
+ * 0.4.6 (owner 2026-12-07, match 1367 no_mercy_mirror 1 "boomer didn't spawn
+ * horde"): the game often spawns the boom's mob 1000-1800 walk away, so it
+ * arrives late or not at all. Fresh commons of the boom's own mob (at most its
+ * size at the boom, so other hordes and wanderers are left alone) whose walk to
+ * the victim is over l4d_boomer_horde_fix_place_trigger are moved to random
+ * spots in nav areas 500-1000 walk from the victim (300 when those are full),
+ * at least 250 from every survivor and out of every survivor's sight. A common a
+ * survivor can see is never moved. Walk distances come from the plugin's own
+ * map of the nav mesh around the victim (ladders not followed). Commons with no
+ * spot or in sight are retried every 0.5 s for 20 s. All work is spread over
+ * frames under l4d_boomer_horde_fix_budget ms per frame. Fixes the sight trace
+ * counting a ray that hit the common itself as blocked. Rig, standalone
+ * server.so, 8 runs, commons within 120 of the victim in 15 s, 0.3 -> 0.4.6
+ * line: airport02 0 -> 11, mirror hospital 1 19.5 -> 26, airport01 12 -> 18,
+ * airport03 6 -> 8.5; worst frame typically 0.3-0.6 ms. "(BOOMHORDE) placement"
+ * lines in the SM log per boom.
  */
 
 #define TEAM_SURVIVOR 2
@@ -99,6 +118,30 @@
 #define WATCH_TIME 15.0        // how long it is watched (the search only runs once there is room under z_common_limit)
 #define FALLBACK_POLL 0.5
 #define FALLBACK_TIMEOUT 20.0
+#define PLACE_PER_AREA 3       // most moved commons put in one nav area, so a horde comes from several places
+#define PLACE_PATHS 80          // most walk measurements one boom makes to find spots for moved commons
+#define PLACE_POLL 0.25
+#define SCAN_PER_FRAME 1000     // nav areas the spot search filters per frame
+#define AREA_FAIL_MAX 1000      // (0.4.1 debug: effectively off; each common tries every area once instead)
+#define PICK_TRIES 3
+// 0.4.3 (from the 0.5i prototype): walk distances for the spot search come from a walk map, a
+// Dijkstra search outwards from the victim's nav area built a few areas per step under the budget,
+// instead of one L4D2_NavAreaTravelDistance per candidate (up to ~3 ms each on airport02/03, and a
+// single call cannot be split across frames). Edge cost is the distance between area centres; an
+// edge is used only when the outer area connects into the inner one (the way a common walks).
+// Ladders are not followed (no left4dhooks native gives a ladder's ends), so areas reached only by
+// ladder count as out of reach; one-way drops into the map are missed the same way.
+#define FIELD_POPS 4            // areas settled per walk map step
+#define CACHE_CHUNK 500         // nav areas cached per step (once per map)
+#define MAX_AREA_ID 131072
+#define PLACE_GUARD 250.0       // spots no closer than this (straight line) to any survivor; they are hidden anyway
+#define WIDEN_MIN 300.0
+// 0.4.5 (0.5i's retry pass, without its moving-victim rules): a far common that was in sight or found
+// no hidden spot stays tracked and is tried again every RETRY_POLL until RETRY_TIME after the boom,
+// with the first try's rules (still far, not visible now, a hidden spot in the band). A common is
+// still moved at most once, so 0.5i's 3-moves and 3 s spacing limits do not come into play.
+#define RETRY_POLL 0.5
+#define RETRY_TIME 20.0         // fallback band: walk WIDEN_MIN..place_min, used only when the normal spots are full            // areas tried per common per frame before it waits for the next frame
 
 // Offsets in the L4D1 server.so (from the source rebuild's field tables and disassembly)
 #define ZM_MOB_SPAWN_AREA 0x144   // ZombieManager::m_mobSpawnArea, the area ChooseMobSpawnAreas picked
@@ -117,7 +160,55 @@ ConVar g_cvNoticeRange;
 ConVar g_cvFallback;
 ConVar g_cvFallbackMin;
 ConVar g_cvSpawnRange;
+ConVar g_cvPlace;
+ConVar g_cvPlaceTrigger;
+ConVar g_cvPlaceMin;
+ConVar g_cvPlaceMax;
 float g_fBorn[2049];   // game time each common was created
+// 0.4 placement: fresh mob commons that spawn too far from the victim are moved closer
+int g_iPlaceAdmitLeft;  // commons still to be taken as part of the boom's mob (its size at the boom); later ones are not ours
+int g_iPlaceVictim;    // userid of the counted victim whose mob is being placed, 0 = none
+float g_fPlaceUntil;
+float g_vPlaceGoal[3];
+ArrayList g_aSpots;    // candidate areas for this boom: [address]
+//bool g_bSpotsBuilt;
+int g_iSpotNext;
+int g_iPlaced, g_iPlaceSeen, g_iPlaceNoSpot;
+//int g_iCandCheap;//, g_iCandWalked;
+// 0.4.1: the spot search and the moves run a little each frame under a time budget
+ConVar g_cvBudget;
+ArrayList g_aAllAreas;   // every nav area of the map, cached once per map
+ArrayList g_aCand;       // [distance key, area] cheap-filtered candidates while the spot search runs
+ArrayList g_aQueue;      // entity refs of fresh commons waiting to be checked
+int g_iBuildStage;       // 0 idle, 1 area cache, 2 walk map, 4 picking spots, 3 done
+int g_iScanNext;//, g_iWalkNext;
+float g_vPlaceVictim[3];
+float g_fSurv[MAXPLAYERS][3];
+int g_iSurvCount;
+int g_iPlaceSkipSeen;    // fresh commons not moved because a survivor could see them
+Profiler g_hBudget;
+float g_fWorstFrameMs;
+float g_fFrameUsed;
+Profiler g_hUnit;        // DEBUG: cost of single steps
+float g_fMaxGetAll, g_fMaxScanFrame/*, g_fMaxWalk*/, g_fMaxCheck;
+// 0.4.3 walk map
+ArrayList g_aAreaRow;    // per cached area: [address, cx, cy, cz, spawnable]
+int g_iRowOf[MAX_AREA_ID];   // area id -> row + 1
+int g_iCacheNext;
+bool g_bCacheReady, g_bFieldOk;
+float g_fField[MAX_AREA_ID];
+int g_iFieldGen[MAX_AREA_ID], g_iSettledGen[MAX_AREA_ID];
+int g_iGen, g_iFieldSettled, g_iNormalSpots;
+ArrayList g_aHeap;       // [cost, area id]
+ArrayList g_aAdj;
+float g_fMaxCache, g_fMaxField;
+int g_iEntKind[2049];
+ArrayList g_aRetry;      // 0.4.5: [entity ref, game time of the next try]
+float g_fRetryUntil;
+int g_iRetryMoved, g_iRetryTracked, g_iLastOutcome;   // outcome of the last CheckFresh: 0 settled, 1 in sight, 2 no spot    // trace filter cache: 0 unknown, 1 common, 2 other
+int g_iChecks;     // seconds of placement work so far this frame
+Handle g_hPlaceTimer;
+int g_iPlaceIdle;      // polls in a row with no mob owed
 int g_iRemoved;        // commons removed by the pre-forward of the vomit being handled
 bool g_bCounted;       // the vomit being handled is the one the engine counts and spawns for
 Handle g_hSpawnITMob;
@@ -146,6 +237,11 @@ public void OnPluginStart()
 	g_cvGuard = CreateConVar("l4d_boomer_horde_fix_guard", "500.0", "Never replace a common this close to any survivor", FCVAR_NONE, true, 0.0);
 	g_cvFallback = CreateConVar("l4d_boomer_horde_fix_fallback", "1", "When a boom's mob finds no spawn area, let it spawn in cleared areas out of sight (0 = off)", FCVAR_NONE, true, 0.0, true, 1.0);
 	g_cvFallbackMin = CreateConVar("l4d_boomer_horde_fix_fallback_min", "500.0", "Fallback areas are at least this far from every survivor", FCVAR_NONE, true, 0.0);
+	g_cvPlace = CreateConVar("l4d_boomer_horde_fix_place", "1", "Move a boom's fresh commons that spawn too far away to unseen spots near the victim (0 = off)", FCVAR_NONE, true, 0.0, true, 1.0);
+	g_cvPlaceTrigger = CreateConVar("l4d_boomer_horde_fix_place_trigger", "1000.0", "A fresh boom common with a longer walk than this to the victim (or no path) is moved", FCVAR_NONE, true, 0.0);
+	g_cvPlaceMin = CreateConVar("l4d_boomer_horde_fix_place_min", "500.0", "Moved commons go to areas at least this far (walk) from the victim", FCVAR_NONE, true, 0.0);
+	g_cvBudget = CreateConVar("l4d_boomer_horde_fix_budget", "0.4", "Most milliseconds the placement work may use in one server frame", FCVAR_NONE, true, 0.05, true, 5.0);
+	g_cvPlaceMax = CreateConVar("l4d_boomer_horde_fix_place_max", "1000.0", "Moved commons go to areas at most this far (walk) from the victim", FCVAR_NONE, true, 0.0);
 	CreateConVar("l4d_boomer_horde_fix_version", PLUGIN_VERSION, "l4d_boomer_horde_fix version", FCVAR_NOTIFY | FCVAR_DONTRECORD);
 	g_cvNoticeRange = FindConVar("z_notice_it_range");
 	g_cvSpawnRange = FindConVar("z_spawn_range");
@@ -175,6 +271,15 @@ public void OnPluginStart()
 		SetFailState("TerrorNavMesh::OnAreaCleared call could not be prepared");
 
 	g_aOpened = new ArrayList(2);
+	g_aSpots = new ArrayList(3);   // [area, commons placed there, times a spot there was in sight]
+	g_aCand = new ArrayList(3);
+	g_aAreaRow = new ArrayList(5);
+	g_aHeap = new ArrayList(2);
+	g_aRetry = new ArrayList(2);
+	g_aAdj = new ArrayList();
+	g_aQueue = new ArrayList(2);   // [entity ref, frames it found no spot]
+	g_hBudget = new Profiler();
+	g_hUnit = new Profiler();
 	HookEvent("round_start", Event_RoundChange, EventHookMode_PostNoCopy);
 	HookEvent("round_end", Event_RoundChange, EventHookMode_PostNoCopy);
 }
@@ -188,15 +293,538 @@ public void OnPluginEnd()
 public void OnEntityCreated(int entity, const char[] classname)
 {
 	if (entity > 0 && entity < sizeof(g_fBorn) && StrEqual(classname, "infected"))
+	{
 		g_fBorn[entity] = GetGameTime();
+		// a mob common of the boom being placed: its position is only known once it has spawned
+		if (g_iPlaceVictim != 0 && GetGameTime() < g_fPlaceUntil && g_iPlaceAdmitLeft > 0)
+			{
+				g_iPlaceAdmitLeft--;
+				int row = g_aQueue.Push(EntIndexToEntRef(entity));
+				g_aQueue.Set(row, 0, 1);
+			}
+	}
+}
+
+void StopPlacing()
+{
+	if (g_iPlaceVictim != 0 && g_iPlaceSeen == 0)
+		LogMessage("(BOOMHORDE) placement ended before any fresh common was checked: build stage %d, %d queued, cache %s, walk map settled %d; worst frame %.2f ms", g_iBuildStage, g_aQueue.Length, g_bCacheReady ? "ready" : "building", g_iFieldSettled, g_fWorstFrameMs);
+	if (g_iPlaceVictim != 0 && g_iPlaceSeen > 0)
+		LogMessage("(BOOMHORDE) placement retries: moved first try %d, moved on retry %d, never moved %d (%d tracked for retry)", g_iPlaced, g_iRetryMoved, g_iRetryTracked - g_iRetryMoved, g_iRetryTracked);
+	if (g_iPlaceVictim != 0 && g_iPlaceSeen > 0)
+		LogMessage("(BOOMHORDE) placement done: %d fresh commons, moved %d, %d had no spot, %d in sight; spots %d (%d normal, %d fallback; walk map settled %d%s); worst frame %.2f ms [getall %.2f cache %.2f field %.2f scanframe %.2f check %.2f x%d areas %d]", g_iPlaceSeen, g_iPlaced, g_iPlaceNoSpot, g_iPlaceSkipSeen, g_aSpots.Length, g_iNormalSpots, g_aSpots.Length - g_iNormalSpots, g_iFieldSettled, g_bFieldOk ? "" : ", OFF: area id too large", g_fWorstFrameMs, g_fMaxGetAll, g_fMaxCache, g_fMaxField, g_fMaxScanFrame, g_fMaxCheck, g_iChecks, g_aAreaRow.Length);
+	g_fMaxGetAll = 0.0; g_fMaxScanFrame = 0.0; /*g_fMaxWalk = 0.0;*/ g_fMaxCheck = 0.0; g_iChecks = 0; g_fMaxCache = 0.0; g_fMaxField = 0.0;
+	g_iPlaceVictim = 0;
+	g_aSpots.Clear();
+	g_aCand.Clear();
+	g_aQueue.Clear();
+	g_aRetry.Clear();
+	g_aHeap.Clear();
+	g_iBuildStage = 0;
+	//g_bSpotsBuilt = false;
+	delete g_hPlaceTimer;
+}
+
+// placing ends once the mob is fully out (no commons owed for two polls) or the window runs out
+public Action Timer_Place(Handle timer)
+{
+	// 0.4.3: the spot search now takes a few frames longer (walk map); the mob is often fully out
+	// before it ends, and stopping then threw the queued commons away unchecked (rig, airport02)
+	bool busy = L4D2Direct_GetPendingMobCount() > 0 || g_iBuildStage != 3 || g_aQueue.Length > 0;
+	g_iPlaceIdle = busy ? 0 : g_iPlaceIdle + 1;
+	if (g_iPlaceIdle < 2 && GetGameTime() < g_fPlaceUntil)
+		return Plugin_Continue;
+	// 0.4.5: tracked commons keep being retried until RETRY_TIME after the boom
+	if (g_aRetry.Length > 0 && GetGameTime() < g_fRetryUntil)
+		return Plugin_Continue;
+	g_hPlaceTimer = null;
+	StopPlacing();
+	return Plugin_Stop;
+}
+
+// 0.4.1: everything below runs from OnGameFrame under l4d_boomer_horde_fix_budget ms per frame
+// (0.4 did the whole spot search and every move in the frame the commons spawned: up to 4.6 ms).
+public void OnGameFrame()
+{
+	if (g_iPlaceVictim == 0)
+		return;
+	int victim = GetClientOfUserId(g_iPlaceVictim);
+	if (victim == 0 || !IsClientInGame(victim) || GetClientTeam(victim) != TEAM_SURVIVOR || !IsPlayerAlive(victim))
+	{
+		StopPlacing();
+		return;
+	}
+	float budget = g_cvBudget.FloatValue / 1000.0;
+	g_fFrameUsed = 0.0;
+	g_hBudget.Start();
+	bool spent;
+	if (g_iBuildStage == 1 || g_iBuildStage == 2 || g_iBuildStage == 4)
+		spent = BuildStep(budget);
+	// a common is only looked at once the spots exist; each one is looked at most once a frame
+	int todo = g_iBuildStage == 3 ? g_aQueue.Length : 0;
+	while (!spent && todo-- > 0)
+	{
+		int ref = g_aQueue.Get(0, 0), tries = g_aQueue.Get(0, 1);
+		g_aQueue.Erase(0);
+		g_hUnit.Start();
+		g_iLastOutcome = 0;
+		bool again = CheckFresh(ref, tries);
+		g_hUnit.Stop();
+		g_iChecks++;
+		if (g_hUnit.Time * 1000.0 > g_fMaxCheck) g_fMaxCheck = g_hUnit.Time * 1000.0;
+		// like 0.4, a common gets one try at every area, spread over frames, then counts as having no spot
+		if (again && (tries + 1) * PICK_TRIES >= g_aSpots.Length)
+		{
+			g_iPlaceNoSpot++;
+			g_iLastOutcome = 2;
+			again = false;
+		}
+		if (!again && g_iLastOutcome != 0)
+			TrackRetry(ref);
+		if (again)
+		{
+			int row = g_aQueue.Push(ref);
+			g_aQueue.Set(row, tries + 1, 1);
+		}
+		spent = OverBudget(budget);
+	}
+	// 0.4.5: tracked commons whose next try is due, oldest first, each at most once a frame
+	float now = GetGameTime();
+	int rtodo = g_iBuildStage == 3 && now < g_fRetryUntil ? g_aRetry.Length : 0;
+	for (int i = 0; !spent && i < rtodo && i < g_aRetry.Length; )
+	{
+		if (view_as<float>(g_aRetry.Get(i, 1)) > now)
+		{
+			i++;
+			continue;
+		}
+		int ref = g_aRetry.Get(i, 0);
+		g_hUnit.Start();
+		bool keep = RetryOne(ref);
+		g_hUnit.Stop();
+		g_iChecks++;
+		if (g_hUnit.Time * 1000.0 > g_fMaxCheck) g_fMaxCheck = g_hUnit.Time * 1000.0;
+		if (keep)
+		{
+			g_aRetry.Set(i, now + RETRY_POLL, 1);
+			i++;
+		}
+		else
+		{
+			g_aRetry.Erase(i);
+			rtodo--;
+		}
+		spent = OverBudget(budget);
+	}
+	g_hBudget.Stop();
+	g_fFrameUsed += g_hBudget.Time;
+	float ms = g_fFrameUsed * 1000.0;
+	if (ms > g_fWorstFrameMs)
+		g_fWorstFrameMs = ms;
+}
+
+// a Profiler can only be stopped once per start: bank the time so far and start again
+bool OverBudget(float budget)
+{
+	g_hBudget.Stop();
+	g_fFrameUsed += g_hBudget.Time;
+	g_hBudget.Start();
+	return g_fFrameUsed >= budget;
+}
+
+void TrackRetry(int ref)
+{
+	if (g_aRetry.FindValue(ref, 0) != -1)
+		return;
+	int row = g_aRetry.Push(ref);
+	g_aRetry.Set(row, GetGameTime() + RETRY_POLL, 1);
+	g_iRetryTracked++;
+}
+
+// One retry with the first try's rules; true to try again later. Gone, close enough now, moved, or
+// every area full: done.
+bool RetryOne(int ref)
+{
+	int ent = EntRefToEntIndex(ref);
+	if (ent == INVALID_ENT_REFERENCE || (GetEntProp(ent, Prop_Data, "m_iEFlags") & EFL_KILLME) || GetEntProp(ent, Prop_Data, "m_iHealth") <= 0)
+		return false;
+	float p[3];
+	GetEntPropVector(ent, Prop_Send, "m_vecOrigin", p);
+	float travel = L4D2_NavAreaTravelDistance(p, g_vPlaceGoal, false);
+	if (travel >= 0.0 && travel <= g_cvPlaceTrigger.FloatValue)
+		return false;
+	if (SeenBySurvivor(ent, p))
+		return true;
+	float spot[3];
+	int found = PickSpot(ent, spot);
+	if (found == 1)
+	{
+		TeleportEntity(ent, spot, NULL_VECTOR, NULL_VECTOR);
+		g_iRetryMoved++;
+		return false;
+	}
+	return found == -1;
+}
+
+// True when the common should be tried again next frame (no hidden spot in the areas tried this frame).
+bool CheckFresh(int ref, int tries)
+{
+	int ent = EntRefToEntIndex(ref);
+	if (ent == INVALID_ENT_REFERENCE || (GetEntProp(ent, Prop_Data, "m_iEFlags") & EFL_KILLME))
+		return false;
+	float p[3];
+	GetEntPropVector(ent, Prop_Send, "m_vecOrigin", p);
+	if (tries == 0)
+	{
+		g_iPlaceSeen++;
+		float travel = L4D2_NavAreaTravelDistance(p, g_vPlaceGoal, false);
+		if (travel >= 0.0 && travel <= g_cvPlaceTrigger.FloatValue)
+			return false;
+	}
+	// never make a common a survivor can see vanish
+	if (SeenBySurvivor(ent, p))
+	{
+		g_iPlaceSkipSeen++;
+		g_iLastOutcome = 1;
+		return false;
+	}
+	float spot[3];
+	int found = PickSpot(ent, spot);
+	if (found == 1)
+	{
+		TeleportEntity(ent, spot, NULL_VECTOR, NULL_VECTOR);
+		g_iPlaced++;
+		return false;
+	}
+	if (found == 0)
+	{
+		g_iPlaceNoSpot++;
+		g_iLastOutcome = 2;
+		return false;
+	}
+	return true;
+}
+
+// Spot search, under the budget: stage 1 caches every nav area of the map (once per map), stage 2
+// builds the walk map from the victim's area out to place_max, stage 3 keeps the areas the mob search
+// would accept anyway (no start, checkpoint, rescue or no-mobs areas) with a walk of place_min..place_max,
+// at least PLACE_GUARD from every survivor, nearest the middle of the band first (0.4 order), then the
+// fallback band WIDEN_MIN..place_min after them. Returns true when the budget is spent.
+bool BuildStep(float budget)
+{
+	if (g_iBuildStage == 1)
+	{
+		while (!g_bCacheReady)
+		{
+			if (CacheStep() && OverBudget(budget))
+				return true;
+		}
+		if (!g_bFieldOk || !FieldStart(g_vPlaceGoal))
+		{
+			// no usable map (area ids too large, or the victim's area is unknown): no spots this boom
+			g_iBuildStage = 3;
+			//g_bSpotsBuilt = true;
+			return OverBudget(budget);
+		}
+		g_iBuildStage = 2;
+		if (OverBudget(budget))
+			return true;
+	}
+	if (g_iBuildStage == 2)
+	{
+		for (;;)
+		{
+			g_hUnit.Start();
+			bool done = FieldStep(g_cvPlaceMax.FloatValue);
+			g_hUnit.Stop();
+			if (g_hUnit.Time * 1000.0 > g_fMaxField) g_fMaxField = g_hUnit.Time * 1000.0;
+			if (done)
+				break;
+			if (OverBudget(budget))
+				return true;
+		}
+		g_iScanNext = 0;
+		g_aCand.Clear();
+		g_iBuildStage = 4;
+		if (OverBudget(budget))
+			return true;
+	}
+	// stage 4: pick the spots out of the walk map
+	float minWalk = g_cvPlaceMin.FloatValue, maxWalk = g_cvPlaceMax.FloatValue;
+	float lo = minWalk < WIDEN_MIN ? minWalk : WIDEN_MIN, mid = (minWalk + maxWalk) * 0.5, c[3];
+	int total = g_aAreaRow.Length;
+	while (g_iScanNext < total)
+	{
+		int stop = g_iScanNext + SCAN_PER_FRAME;
+		if (stop > total)
+			stop = total;
+		g_hUnit.Start();
+		for (; g_iScanNext < stop; g_iScanNext++)
+		{
+			if (g_aAreaRow.Get(g_iScanNext, 4) == 0)
+				continue;
+			Address area = g_aAreaRow.Get(g_iScanNext, 0);
+			int id = L4D_GetNavAreaID(area);
+			if (id <= 0 || id >= MAX_AREA_ID || g_iSettledGen[id] != g_iGen)
+				continue;
+			float walk = g_fField[id];
+			if (walk < lo || walk > maxWalk)
+				continue;
+			c[0] = g_aAreaRow.Get(g_iScanNext, 1); c[1] = g_aAreaRow.Get(g_iScanNext, 2); c[2] = g_aAreaRow.Get(g_iScanNext, 3);
+			bool near;
+			for (int j = 0; j < g_iSurvCount && !near; j++)
+				near = GetVectorDistance(c, g_fSurv[j]) < PLACE_GUARD;
+			if (near)
+				continue;
+			int row = g_aCand.Push(FloatAbs(GetVectorDistance(c, g_vPlaceVictim) - mid * 0.8));
+			g_aCand.Set(row, area, 1);
+			g_aCand.Set(row, walk >= minWalk ? 1 : 0, 2);
+		}
+		g_hUnit.Stop();
+		if (g_hUnit.Time * 1000.0 > g_fMaxScanFrame) g_fMaxScanFrame = g_hUnit.Time * 1000.0;
+		if (OverBudget(budget))
+			return true;
+	}
+	g_aCand.Sort(Sort_Ascending, Sort_Float);
+	//g_iCandCheap = g_aCand.Length;
+	g_iNormalSpots = 0;
+	for (int pass = 1; pass >= 0; pass--)
+	{
+		for (int i = 0; i < g_aCand.Length; i++)
+		{
+			if (g_aCand.Get(i, 2) != pass)
+				continue;
+			int row = g_aSpots.Push(g_aCand.Get(i, 1));
+			g_aSpots.Set(row, 0, 1);
+			g_aSpots.Set(row, 0, 2);
+			if (pass == 1)
+				g_iNormalSpots++;
+		}
+	}
+	g_aCand.Clear();
+	g_iBuildStage = 3;
+	//g_bSpotsBuilt = true;
+	return OverBudget(budget);
+}
+
+// Every nav area with its centre and whether the mob search would use it; true after each chunk.
+bool CacheStep()
+{
+	if (g_aAllAreas == null)
+	{
+		g_hUnit.Start();
+		g_aAllAreas = new ArrayList();
+		L4D_GetAllNavAreas(g_aAllAreas);
+		g_hUnit.Stop();
+		g_fMaxGetAll = g_hUnit.Time * 1000.0;
+		g_iCacheNext = 0;
+		g_aAreaRow.Clear();
+		g_bFieldOk = true;
+		for (int i = 0; i < MAX_AREA_ID; i++) g_iRowOf[i] = 0;
+		return true;
+	}
+	g_hUnit.Start();
+	float c[3];
+	int stop = g_iCacheNext + CACHE_CHUNK;
+	if (stop > g_aAllAreas.Length)
+		stop = g_aAllAreas.Length;
+	for (; g_iCacheNext < stop; g_iCacheNext++)
+	{
+		Address area = g_aAllAreas.Get(g_iCacheNext);
+		int id = L4D_GetNavAreaID(area);
+		L4D_GetNavAreaCenter(area, c);
+		bool spawnable = !((L4D_GetNavArea_SpawnAttributes(area) & SPAWN_SKIP) || (L4D_GetNavArea_AttributeFlags(area) & AREA_ATTR_SKIP));
+		int row = g_aAreaRow.Push(area);
+		g_aAreaRow.Set(row, c[0], 1);
+		g_aAreaRow.Set(row, c[1], 2);
+		g_aAreaRow.Set(row, c[2], 3);
+		g_aAreaRow.Set(row, spawnable ? 1 : 0, 4);
+		if (id > 0 && id < MAX_AREA_ID)
+			g_iRowOf[id] = row + 1;
+		else
+			g_bFieldOk = false;
+	}
+	if (g_iCacheNext >= g_aAllAreas.Length)
+		g_bCacheReady = true;
+	g_hUnit.Stop();
+	if (g_hUnit.Time * 1000.0 > g_fMaxCache) g_fMaxCache = g_hUnit.Time * 1000.0;
+	return true;
+}
+
+void HeapPush(float cost, int id)
+{
+	int i = g_aHeap.Push(cost);
+	g_aHeap.Set(i, id, 1);
+	while (i > 0)
+	{
+		int parent = (i - 1) / 2;
+		if (view_as<float>(g_aHeap.Get(parent, 0)) <= cost)
+			break;
+		g_aHeap.SwapAt(i, parent);
+		i = parent;
+	}
+}
+
+bool HeapPop(float &cost, int &id)
+{
+	int n = g_aHeap.Length;
+	if (n == 0)
+		return false;
+	cost = g_aHeap.Get(0, 0);
+	id = g_aHeap.Get(0, 1);
+	n--;
+	if (n == 0)
+	{
+		g_aHeap.Clear();
+		return true;
+	}
+	g_aHeap.SwapAt(0, n);
+	g_aHeap.Erase(n);
+	int i = 0;
+	for (;;)
+	{
+		int l = 2 * i + 1, r = l + 1, m = i;
+		if (l < n && view_as<float>(g_aHeap.Get(l, 0)) < view_as<float>(g_aHeap.Get(m, 0))) m = l;
+		if (r < n && view_as<float>(g_aHeap.Get(r, 0)) < view_as<float>(g_aHeap.Get(m, 0))) m = r;
+		if (m == i)
+			break;
+		g_aHeap.SwapAt(i, m);
+		i = m;
+	}
+	return true;
+}
+
+bool FieldStart(const float goal[3])
+{
+	g_iGen++;
+	g_aHeap.Clear();
+	g_iFieldSettled = 0;
+	float probe[3];
+	probe = goal;
+	Address area = L4D2Direct_GetTerrorNavArea(probe, 120.0);
+	if (area == Address_Null)
+		area = L4D_GetNearestNavArea(probe, 200.0, false, false, false, 3);
+	if (area == Address_Null)
+		return false;
+	int id = L4D_GetNavAreaID(area);
+	if (id <= 0 || id >= MAX_AREA_ID || g_iRowOf[id] == 0)
+		return false;
+	g_fField[id] = 0.0;
+	g_iFieldGen[id] = g_iGen;
+	HeapPush(0.0, id);
+	return true;
+}
+
+// settle FIELD_POPS areas; true once the map reaches limit (or runs out of areas)
+bool FieldStep(float limit)
+{
+	float cost, a[3], b[3];
+	int id;
+	for (int k = 0; k < FIELD_POPS; k++)
+	{
+		if (!HeapPop(cost, id) || cost > limit)
+		{
+			g_aHeap.Clear();
+			return true;
+		}
+		if (g_iSettledGen[id] == g_iGen || cost > g_fField[id])
+			continue;
+		g_iSettledGen[id] = g_iGen;
+		g_iFieldSettled++;
+		int row = g_iRowOf[id] - 1;
+		Address area = g_aAreaRow.Get(row, 0);
+		a[0] = g_aAreaRow.Get(row, 1); a[1] = g_aAreaRow.Get(row, 2); a[2] = g_aAreaRow.Get(row, 3);
+		for (int dir = 0; dir < 4; dir++)
+		{
+			g_aAdj.Clear();
+			L4D_NavArea_GetAdjacentAreas(area, dir, g_aAdj);
+			for (int j = 0; j < g_aAdj.Length; j++)
+			{
+				Address nb = g_aAdj.Get(j);
+				int nid = L4D_GetNavAreaID(nb);
+				if (nid <= 0 || nid >= MAX_AREA_ID || g_iRowOf[nid] == 0 || g_iSettledGen[nid] == g_iGen)
+					continue;
+				if (!L4D_NavArea_IsConnected(nb, area, NAV_ALL))   // a common there could not walk in
+					continue;
+				if (L4D_NavArea_IsBlocked(nb, 3, false))
+					continue;
+				int nrow = g_iRowOf[nid] - 1;
+				b[0] = g_aAreaRow.Get(nrow, 1); b[1] = g_aAreaRow.Get(nrow, 2); b[2] = g_aAreaRow.Get(nrow, 3);
+				float nc = cost + GetVectorDistance(a, b);
+				if (g_iFieldGen[nid] == g_iGen && g_fField[nid] <= nc)
+					continue;
+				g_iFieldGen[nid] = g_iGen;
+				g_fField[nid] = nc;
+				HeapPush(nc, nid);
+			}
+		}
+	}
+	return false;
+}
+
+// Up to PICK_TRIES usable areas in turn, a random spot in each, hidden from every survivor's eyes.
+// 1 = found, 0 = no usable area left for this boom, -1 = none this frame (try again next frame).
+// An area whose spots were in sight AREA_FAIL_MAX times is dropped, so retries always end.
+int PickSpot(int common, float spot[3])
+{
+	int n = g_aSpots.Length, tried;
+	bool normalRoom;
+	for (int r = 0; r < g_iNormalSpots && !normalRoom; r++)
+		normalRoom = g_aSpots.Get(r, 1) < PLACE_PER_AREA && g_aSpots.Get(r, 2) < AREA_FAIL_MAX;
+	for (int k = 0; k < n && tried < PICK_TRIES; k++)
+	{
+		int row = g_iSpotNext;
+		g_iSpotNext = (g_iSpotNext + 1) % n;
+		if (g_aSpots.Get(row, 1) >= PLACE_PER_AREA || g_aSpots.Get(row, 2) >= AREA_FAIL_MAX)
+			continue;
+		if (row >= g_iNormalSpots && normalRoom)   // fallback band only once the normal spots are full
+			continue;
+		tried++;
+		Address area = g_aSpots.Get(row, 0);
+		L4D_FindRandomSpot(view_as<int>(area), spot);
+		if (SeenBySurvivor(common, spot))
+		{
+			g_aSpots.Set(row, g_aSpots.Get(row, 2) + 1, 2);
+			continue;
+		}
+		g_aSpots.Set(row, g_aSpots.Get(row, 1) + 1, 1);
+		return 1;
+	}
+	return tried == 0 ? 0 : -1;
+}
+
+bool SeenBySurvivor(int common, const float pos[3])
+{
+	float eye[3], pt[3];
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!IsClientInGame(i) || GetClientTeam(i) != TEAM_SURVIVOR || !IsPlayerAlive(i))
+			continue;
+		GetClientEyePosition(i, eye);
+		for (int k = 0; k < 2; k++)
+		{
+			pt = pos;
+			pt[2] += k == 0 ? 60.0 : 20.0;   // head and knee
+			Handle tr = TR_TraceRayFilterEx(eye, pt, MASK_VISIBLE, RayType_EndPoint, Filter_WorldOnly, common);
+			bool seen = !TR_DidHit(tr);
+			delete tr;
+			if (seen)
+				return true;
+		}
+	}
+	return false;
 }
 
 public void OnMapEnd()
 {
 	// the areas are freed with the map: forget them, nothing to restore
 	g_aOpened.Clear();
+	delete g_aAllAreas;
+	g_bCacheReady = false;
+	g_aAreaRow.Clear();
 	delete g_hWatchTimer;
 	delete g_hFallbackTimer;
+	StopPlacing();
 }
 
 // a round restart resets every area's cleared bits; restoring old bits after it would be wrong
@@ -205,6 +833,7 @@ public void Event_RoundChange(Event event, const char[] name, bool dontBroadcast
 	g_aOpened.Clear();
 	delete g_hWatchTimer;
 	delete g_hFallbackTimer;
+	StopPlacing();
 }
 
 public Action L4D_OnVomitedUpon(int victim, int &attacker, bool &boomerExplosion)
@@ -260,9 +889,9 @@ public Action L4D_OnVomitedUpon(int victim, int &attacker, bool &boomerExplosion
 	}
 
 	g_iRemoved = noPath + far;
-	if (g_iRemoved > 0)
-		LogToGame("(BOOMHORDE) %N vomited: %d commons in range, replacing %d (%d no path, %d over %.0f walk, %d still pending removal)",
-		          victim, inRange, g_iRemoved, noPath, far, maxTravel, stale);
+	//if (g_iRemoved > 0)
+	//	LogToGame("(BOOMHORDE) %N vomited: %d commons in range, replacing %d (%d no path, %d over %.0f walk, %d still pending removal)",
+	//	          victim, inRange, g_iRemoved, noPath, far, maxTravel, stale);
 	return Plugin_Continue;
 }
 
@@ -281,6 +910,36 @@ public void L4D_OnVomitedUpon_Post(int victim, int attacker, bool boomerExplosio
 	// one boom at a time: a second counted vomit while areas are open shares that window
 	bool counted = g_bCounted;
 	g_bCounted = false;
+	if (counted && g_cvPlace.BoolValue && g_iPlaceVictim == 0 && L4D2Direct_GetPendingMobCount() > 0)
+	{
+		float v[3];
+		GetClientAbsOrigin(victim, v);
+		if (VictimNavGoal(victim, v, g_vPlaceGoal))
+		{
+			g_iPlaceVictim = GetClientUserId(victim);
+			// only the boom's own mob is placed: a director horde, panic or wanderers born in the window are left alone
+			g_iPlaceAdmitLeft = L4D2Direct_GetPendingMobCount();
+			g_fPlaceUntil = GetGameTime() + WATCH_TIME;
+			g_fRetryUntil = GetGameTime() + RETRY_TIME;
+			g_iRetryMoved = 0; g_iRetryTracked = 0;
+			g_aRetry.Clear();
+			g_iPlaced = 0; g_iPlaceSeen = 0; g_iPlaceNoSpot = 0; g_iPlaceIdle = 0; g_iPlaceSkipSeen = 0;
+			g_fWorstFrameMs = 0.0;
+			//g_bSpotsBuilt = false;
+			g_vPlaceVictim = v;
+			g_iSurvCount = 0;
+			for (int i = 1; i <= MaxClients; i++)
+				if (IsClientInGame(i) && GetClientTeam(i) == TEAM_SURVIVOR && IsPlayerAlive(i))
+					GetClientAbsOrigin(i, g_fSurv[g_iSurvCount++]);
+			g_aSpots.Clear();
+			g_aCand.Clear();
+			g_aQueue.Clear();
+			g_iSpotNext = 0;
+			g_iScanNext = 0;
+			g_iBuildStage = 1;
+			g_hPlaceTimer = CreateTimer(PLACE_POLL, Timer_Place, _, TIMER_REPEAT);
+		}
+	}
 	if (counted && g_cvFallback.BoolValue && g_hWatchTimer == null && g_hFallbackTimer == null)
 	{
 		g_iWatchVictim = GetClientUserId(victim);
@@ -360,8 +1019,8 @@ void OpenClearedAreas(int victim, Address zm)
 	}
 	delete areas;
 
-	LogToGame("(BOOMHORDE) %N vomited: no mob spawn area, opened %d cleared areas %.0f-%.0f away for %d commons",
-	          victim, g_aOpened.Length, minDist, maxDist, L4D2Direct_GetPendingMobCount());
+	//LogToGame("(BOOMHORDE) %N vomited: no mob spawn area, opened %d cleared areas %.0f-%.0f away for %d commons",
+	//          victim, g_aOpened.Length, minDist, maxDist, L4D2Direct_GetPendingMobCount());
 	if (g_aOpened.Length == 0)
 		return;
 	// CollectSpawnAreas keeps its last result for 2 s; make the next retry look again
@@ -448,10 +1107,23 @@ bool NearOrSeenBySurvivor(int common, const float pos[3])
 public bool Filter_WorldOnly(int entity, int contentsMask, any common)
 {
 	if (entity == common)
-		return true;
+		return false;   // a ray that reaches the common's own body is not blocked (was: true, so a common in plain view tested hidden)
 	if (entity >= 1 && entity <= MaxClients)
 		return false;
-	char cls[16];
-	GetEntityClassname(entity, cls, sizeof(cls));
-	return !StrEqual(cls, "infected");
+	if (entity < 0 || entity >= sizeof(g_iEntKind))
+		return true;
+	// 1 = common, 2 = anything else; looked up once per entity (rays through a horde touch dozens)
+	if (g_iEntKind[entity] == 0)
+	{
+		char cls[16];
+		GetEntityClassname(entity, cls, sizeof(cls));
+		g_iEntKind[entity] = StrEqual(cls, "infected") ? 1 : 2;
+	}
+	return g_iEntKind[entity] != 1;
+}
+
+public void OnEntityDestroyed(int entity)
+{
+	if (entity >= 0 && entity < sizeof(g_iEntKind))
+		g_iEntKind[entity] = 0;
 }
