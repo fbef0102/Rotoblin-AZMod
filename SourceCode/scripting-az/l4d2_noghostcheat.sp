@@ -1,4 +1,4 @@
-// We're still testing this until people stop reporting that they can't see spawned SI.
+// Need to Install l4d_baseline_keep plugin, or survivors would see an alive "invisible" special infected
 
 #pragma semicolon 1
 #pragma newdecls required

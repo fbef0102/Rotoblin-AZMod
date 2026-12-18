@@ -1106,7 +1106,7 @@
 [267] l4d_baseline_keep
 //source: github.com/Volence/riverside-l4d-plugins
 //Engine fix, keep entity baselines on a server-initiated full update (invisible special infected after a client stall)
-//修正引擎在伺服器主動進行 full update 時，保持實體基線，避免客戶端卡頓後特感隱形
+//修正引擎在伺服器主動進行 full update 時，保持實體基線，避免客戶端卡頓後看見隱形的特感
 
 [268] l4d_survivor_common_unstuck
 //source: github.com/Volence/riverside-l4d-plugins
@@ -1126,6 +1126,12 @@
 //Stops hordes spawning in nav areas inside a lethal trigger_hurt
 //原版:屍潮可能會在致命的 trigger_hurt 內的導航區域生成
 //修正:阻止屍潮在致命的 trigger_hurt 內的導航區域生成
+
+[271] l4d2_noghostcheat
+//Don't broadcast Infected entities to Survivors while in ghost mode, disabling them from hooking onto the entities with 3rd party programs.
+//Need to Install l4d_baseline_keep plugin, or survivors would see an alive "invisible" special infected
+//ghost mode 下的特感不會被廣播給倖存者，防止作弊。
+//需要安裝 l4d_baseline_keep 插件，否則倖存者會看到一個活著的「隱形」特感
 
 --------vpk支援--------
 [01] l4d1_mission_nav.vpk

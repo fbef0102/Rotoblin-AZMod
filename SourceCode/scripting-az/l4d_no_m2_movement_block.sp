@@ -4,7 +4,7 @@
 #include <sourcemod>
 #include <dhooks>
 
-#define PLUGIN_VERSION "2.1"
+#define PLUGIN_VERSION "2.2"
 
 public Plugin myinfo =
 {
@@ -63,7 +63,7 @@ MRESReturn OnPlayerMove_Pre(Address pThis)
 	
 	if (!IsPlayerAlive(client)
 		|| GetEntProp(client, Prop_Send, "m_zombieClass") == 5
-		|| GetEntProp(client, Prop_Send, "m_isGhost", 1))
+		/*|| GetEntProp(client, Prop_Send, "m_isGhost", 1)*/)
 	{
 		if (g_flNextM2Time[client] != 0.0)
 			g_flNextM2Time[client] = 0.0;
