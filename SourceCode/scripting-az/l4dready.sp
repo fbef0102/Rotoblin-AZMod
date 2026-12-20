@@ -2361,6 +2361,10 @@ directorStart()
 {
 	hasdirectorStart = true;
 	director_no_death_check.SetBool(false);
+	sv_infinite_ammo.SetBool(false, .notify = false);
+	god.SetBool(false, .notify = false);
+	if(sv_cheats.BoolValue == false) sb_stop.IntValue = SB_STOP_CONVAR;
+	else sb_stop.SetBool(false, .notify = false);
 
 	HookOrUnhookPreThinkPost(false);
 	//getting values from the convars
@@ -2834,12 +2838,6 @@ RoundIsLive()
 			CreateTimer(2.5 + (i*0.1), Timer_PreventSpecBlockInfectedTeamIcon, GetClientUserId(i), TIMER_FLAG_NO_MAPCHANGE);
 		}
 	}
-
-	director_no_death_check.SetBool(false);
-	sv_infinite_ammo.SetBool(false, .notify = false);
-	god.SetBool(false, .notify = false);
-	if(sv_cheats.BoolValue == false) sb_stop.IntValue = SB_STOP_CONVAR;
-	else sb_stop.SetBool(false, .notify = false);
 
 	UnfreezeAllPlayers();
 	readyOff();
