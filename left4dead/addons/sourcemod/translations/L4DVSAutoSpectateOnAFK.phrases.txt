@@ -1,0 +1,38 @@
+"Phrases"
+{
+	"have been kicked from server due to inactivity"
+	{
+		"en"		"{1} has been kicked from server due to inactivity"
+		"chi"		"{1} 因长时间挂机已被移出服务器"
+	}
+	"You're spectating. Join any team to play."
+	{
+		"en"		"You're spectating. Join any team to play."
+		"chi"		"你正在旁观，加入任意队伍开始游戏。"
+	}
+	"[AFK] Inactivity detected! 1"
+	{
+		"en"		"[AFK] Inactivity detected! You will be moved to spectate in {1} seconds."
+		"chi"		"[AFK] 检测到挂机！{1} 秒后将移至旁观。"
+	}
+	"[AFK] Inactivity detected! 2"
+	{
+		"en"		"[AFK] Inactivity detected!"
+		"chi"		"[AFK] 检测到挂机！"
+	}
+	"[AFK] Inactivity detected! 3"
+	{
+		"en"		"[AFK] Inactivity detected! You will be kicked in {1} seconds."
+		"chi"		"[AFK] 检测到挂机！{1} 秒后将被踢出。"
+	}
+	"[AFK] Inactivity detected! 4"
+	{
+		"en"		"[AFK] Inactivity detected!"
+		"chi"		"[AFK] 检测到挂机！"
+	}
+	"afkForceSpectate"
+	{
+		"en"		"You have been moved to spectate due to inactivity."
+		"chi"		"你因长时间挂机已被移至旁观。"
+	}
+}
