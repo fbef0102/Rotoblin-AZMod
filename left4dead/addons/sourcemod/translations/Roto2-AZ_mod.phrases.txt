@@ -1513,40 +1513,6 @@
 		"en"	"Admin ({lightgreen}{1}{default}) restored {olive}all survivors {green}to full HP"
 		"zho"	"管理員({lightgreen}{1}{default}) 回復 {olive}所有倖存者 {green}滿血"
 	}
-	///////////////L4DVSAutoSpectateOnAFK.smx///////////////
-	"L4DVSAutoSpectateOnAFK1"
-	{
-		"en"	"Press M or type !sur/!inf to join the game..."
-		"zho"	"按M鍵或是輸入 !sur/!inf 加入隊伍..."
-	}
-	"L4DVSAutoSpectateOnAFK2"
-	{
-		"#format"	"{1:i}"
-		"en"	"[AFK] You will be forced to spectate in {1} seconds if you don't move."
-		"zho"	"[掛機插件] 偵測掛機! 你再不移動，{1}秒後移至旁觀."
-	}
-	"L4DVSAutoSpectateOnAFK3"
-	{
-		"en"	"[AFK] You will be forced to spectate as soon as a player leaves the saferoom."
-		"zho"	"[掛機插件] 偵測掛機! 一旦有人離開安全室，你會被移至旁觀."
-	}
-	"L4DVSAutoSpectateOnAFK4"
-	{
-		"#format"	"{1:i}"
-		"en"	"[AFK] You will be kicked in {1} seconds."
-		"zho"	"[掛機插件] 偵測掛機! {1}秒後踢出伺服器."
-	}
-	"L4DVSAutoSpectateOnAFK5"
-	{
-		"en"	"[AFK] You will be kicked as soon as a player leaves the saferoom."
-		"zho"	"[掛機插件] 一旦有人離開安全室，你會被踢出伺服器"
-	}
-	"L4DVSAutoSpectateOnAFK6"
-	{
-		"#format"	"{1:s}"
-		"en"	"{lightgreen}{1}{default} has been kicked for being away for too long."
-		"zho"	"{lightgreen}{1}{default} 因為長期掛機被踢出伺服器"
-	}
 	///////////////lerptracker.smx///////////////
 	"Illegal lerp value"
 	{

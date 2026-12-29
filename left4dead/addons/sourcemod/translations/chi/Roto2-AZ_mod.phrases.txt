@@ -1125,31 +1125,6 @@
 	{
 		"chi"	"管理员({lightgreen}{1}{default}) 恢复了 {olive}所有生还者 {green}血量"
 	}
-	///////////////L4DVSAutoSpectateOnAFK.smx///////////////
-	"L4DVSAutoSpectateOnAFK1"
-	{
-		"chi"	"按M键或输入 !sur/!inf 加入队伍..."
-	}
-	"L4DVSAutoSpectateOnAFK2"
-	{
-		"chi"	"[挂机检测] 检测到挂机行为! 你再不行动，{1}秒后移至旁观。"
-	}
-	"L4DVSAutoSpectateOnAFK3"
-	{
-		"chi"	"[挂机检测] 检测到挂机行为! 一旦有人离开安全室，你会被移至旁观."
-	}
-	"L4DVSAutoSpectateOnAFK4"
-	{
-		"chi"	"[挂机检测] 检测到挂机行为! {1}秒后踢出服务器."
-	}
-	"L4DVSAutoSpectateOnAFK5"
-	{
-		"chi"	"[挂机检测] 一旦有人离开安全室，你会被踢出服务器"
-	}
-	"L4DVSAutoSpectateOnAFK6"
-	{
-		"chi"	"{lightgreen}{1}{default} 因为长期挂机被踢出服务器"
-	}
 	///////////////lerptracker.smx///////////////
 	"Illegal lerp value"
 	{

@@ -60,6 +60,8 @@ char g_sAccesslvl[AdminFlags_TOTAL];
 int g_iPlayerSpawn, g_iRoundStart;
 Handle afkCheckThreadTimer;
 
+native bool Is_Ready_Plugin_On();
+
 public void OnPluginStart()
 {
 	LoadTranslations("L4DVSAutoSpectateOnAFK.phrases");
@@ -86,7 +88,7 @@ public void OnPluginStart()
 	g_hAfkWarnKickTime	 	= CreateConVar("l4d_specafk_warnkicktime", 			"60", 	"AFK detection: A warning prompt appears after X seconds before kicking the spectator.", FCVAR_NOTIFY, true, 0.0);
 	g_hAfkKickTime 			= CreateConVar("l4d_specafk_kicktime", 				"30", 	"The player is kicked X seconds later if they remain AFK (after warn)", FCVAR_NOTIFY, true, 0.0);
 	g_hAfkCheckInterval 	= CreateConVar("l4d_specafk_checkinterval", 		"1", 	"Check AFK/Warn time interval", FCVAR_NOTIFY, true, 0.0, true, 1.0);
-	g_hAfkKickEnabled 		= CreateConVar("l4d_specafk_kickenabled", 			"1", 	"If 1, kick enabled on afk while on spec", FCVAR_NOTIFY, true, 0.0, true, 1.0);
+	g_hAfkKickEnabled 		= CreateConVar("l4d_specafk_kickenabled", 			"0", 	"If 1, kick enabled on afk while on spec", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_hAfkSaferoomIgnore 	= CreateConVar("l4d_specafk_saferoom_ignore", 		"0", 	"If 1, player will still be forced to spectate and kicked whether surviros leave saferoom or not.", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_hImmuneAccess 		= CreateConVar("l4d_specafk_immune_access_flag", 	"z", 	"Players with these flags have immune to be kicked while spec. (Empty = Everyone, -1: Nobody)", FCVAR_NOTIFY);
 	g_hSayResetTime 		= CreateConVar("l4d_specafk_say_reset", 			"1", 	"If 1, Reset detection timer when the player types words in chatbox.", FCVAR_NOTIFY, true, 0.0, true, 1.0);
@@ -255,11 +257,13 @@ Action tmrStart(Handle timer)
 {
 	ResetPlugin();
 
+
+
 	for (int client=1;client<=MaxClients;client++)
 	{
 		if(IsClientInGame(client) && !IsFakeClient(client))
 		{
-	// If client is not on spec team
+			// If client is not on spec team
 			if (GetClientTeam(client)!=1)
 			{
 				afkPlayerTimeLeftWarn[client] = (g_bFirstMap) ? afkWarnSpecTime * 2 : afkWarnSpecTime;
@@ -363,6 +367,12 @@ void afkResetTimers (int client)
 int g_iLastTick;
 Action afkCheckThread(Handle timer)
 {
+	if(Is_Ready_Plugin_On())
+	{
+		afkCheckThreadTimer = null;
+		return Plugin_Stop;
+	}
+
 	//時間被暫停
 	if(g_iLastTick == GetGameTickCount()) return Plugin_Continue;
 	g_iLastTick = GetGameTickCount();

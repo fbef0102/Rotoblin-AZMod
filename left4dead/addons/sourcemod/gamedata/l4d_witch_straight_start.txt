@@ -14,12 +14,12 @@
 			"INextBot::m_immobileCheckTimer.m_duration"
 			{
 				"linux"		"44"
-				"windows"	"43"
+				"windows"	"44"
 			}
 			"INextBot::m_immobileCheckTimer.m_timestamp"
 			{
 				"linux"		"48"
-				"windows"	"47"
+				"windows"	"48"
 			}
 			"INextBot::GetEntity"
 			{
